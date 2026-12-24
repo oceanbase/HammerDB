@@ -1,0 +1,113 @@
+scripts/tcl/oceanbase/tproch/ob_tproch_result.tcl
+  s_b05786d2592133::t_cd609548e1b23c 1-3
+scripts/python/oceanbase/tproch/ob_tproch_py.sh
+  s_b05786d2592133::t_3a91fb15dc3337 1-2,7-17,19,22,25,28
+  s_b05786d2592133::t_cd609548e1b23c 3-6,18,20-21,23-24,26-27,29-31
+scripts/python/oceanbase/tprocc/ob_tprocc_checkschema.py
+  s_b05786d2592133::t_cd609548e1b23c 1-3,5-18
+Build/Bawt-2.1.0/Build-Linux.sh
+  s_b05786d2592133::t_dbda417195c66c 55
+scripts/tcl/oceanbase/tprocc/ob_tprocc_buildschema.tcl
+  s_b05786d2592133::t_cd609548e1b23c 1-19
+scripts/tcl/oceanbase/tproch/ob_tproch_deleteschema.tcl
+  s_b05786d2592133::t_cd609548e1b23c 1-16
+scripts/tcl/oceanbase/tprocc/ob_tprocc_checkschema.tcl
+  s_b05786d2592133::t_cd609548e1b23c 1-17
+src/oceanbase/obolap.tcl
+  s_b05786d2592133::t_384241a6db35aa 561-978,980-990,1007,1009-1013,1017-1106,1108-1114,1117-1123,1127-1133
+  s_b05786d2592133::t_43feeeef8616de 979,991-1006,1008,1014-1016,1107,1115-1116,1124-1126
+  s_b05786d2592133::t_d3893f04f1f779 1-42,44-56,58-69,71-83,85-96,98-108,110-118,120-125,127-158,168-169,172-560,1134-1225
+  s_b05786d2592133::t_6d60a8442ea85f 43,57,70,84,97,109,119,126,159-167,170-171
+scripts/python/oceanbase/tprocc/ob_tprocc_result.py
+  s_b05786d2592133::t_cd609548e1b23c 1-5
+scripts/python/oceanbase/tprocc/ob_tprocc_py.sh
+  s_b05786d2592133::t_3a91fb15dc3337 1-2,7-17,19,22,25,28
+  s_b05786d2592133::t_cd609548e1b23c 3-6,18,20-21,23-24,26-27,29-31
+scripts/tcl/oceanbase/tprocc/ob_tprocc_deleteschema.tcl
+  s_b05786d2592133::t_cd609548e1b23c 1-16
+src/generic/gengen.tcl
+  s_b05786d2592133::t_1c11a10f6a7b1d 21,477
+scripts/python/oceanbase/tproch/ob_tproch_run.py
+  s_b05786d2592133::t_ccb6a5335c0b5b 12
+  s_b05786d2592133::t_cd609548e1b23c 1-11,13-18,20-32
+  s_b05786d2592133::t_bb607d13c2d337 19
+scripts/python/oceanbase/tproch/ob_tproch_buildschema.py
+  s_b05786d2592133::t_cd609548e1b23c 1-3,5-20
+scripts/tcl/oceanbase/tprocc/ob_tprocc_run.tcl
+  s_b05786d2592133::t_cd609548e1b23c 1-16,18-35
+  s_b05786d2592133::t_bb607d13c2d337 17
+DocBook/docs.xml
+  s_b05786d2592133::t_10e6aea9e11659 2272-2292,2300-2331,2337-2351,2642,2667-2679,2775,2795
+  s_b05786d2592133::t_d64c9c4746c7d3 2332-2336
+  s_b05786d2592133::t_cd9bcb675142aa 2598-2601,2604
+scripts/tcl/oceanbase/tproch/ob_tproch_checkschema.tcl
+  s_b05786d2592133::t_cd609548e1b23c 1-17
+scripts/python/oceanbase/tproch/ob_tproch_result.py
+  s_b05786d2592133::t_cd609548e1b23c 1-5
+modules/oceanbaseconfig-1.0.tm
+  s_b05786d2592133::t_1c11a10f6a7b1d 124-203
+scripts/tcl/oceanbase/tproch/ob_tproch.sh
+  s_b05786d2592133::t_3a91fb15dc3337 1-2,7-17,19,22,25,28
+  s_b05786d2592133::t_cd609548e1b23c 3-6,18,20-21,23-24,26-27,29-31
+src/oceanbase/oboltp.tcl
+  s_b05786d2592133::t_b8f6c1b41ecc2a 1287,1290
+  s_b05786d2592133::t_6d60a8442ea85f 465,491,506,517,526,533,546,560,581,595-596,607-612,614,620
+  s_b05786d2592133::t_66b97fd3f6f8f3 1029
+  s_b05786d2592133::t_57ea934df3978d 1007-1027,1030-1286,1288-1289,1291-1562,1564-1579,1581-1693
+  s_b05786d2592133::t_d3893f04f1f779 1-464,466-490,492-505,507-516,518-525,527-532,534-545,547-559,561-580,582-594,597-606,613,615-619,621-1006,1694-1811
+  s_b05786d2592133::t_900dfc2184f620 1563,1580
+  s_b05786d2592133::t_6d59497fa5b70b 1028
+scripts/python/oceanbase/tprocc/ob_tprocc_buildschema.py
+  s_b05786d2592133::t_cd609548e1b23c 1-3,5-20
+scripts/python/oceanbase/tprocc/ob_tprocc_run.py
+  s_b05786d2592133::t_cd609548e1b23c 1-17,19-36
+  s_b05786d2592133::t_bb607d13c2d337 18
+scripts/python/oceanbase/tproch/ob_tproch_checkschema.py
+  s_b05786d2592133::t_cd609548e1b23c 1-3,5-18
+src/oceanbase/obotc.tcl
+  s_b05786d2592133::t_1c11a10f6a7b1d 1-109
+scripts/tcl/oceanbase/tprocc/ob_tprocc_result.tcl
+  s_b05786d2592133::t_cd609548e1b23c 1-3
+scripts/python/oceanbase/tprocc/ob_tprocc_deleteschema.py
+  s_b05786d2592133::t_cd609548e1b23c 1-3,5-17
+scripts/python/oceanbase/tproch/ob_tproch_deleteschema.py
+  s_b05786d2592133::t_cd609548e1b23c 1-3,5-17
+src/oceanbase/obopt.tcl
+  s_b05786d2592133::t_1c11a10f6a7b1d 1,3-91,93-118,120-142,145-225,227-229,231-278,280,288,295,300-301,305-306
+modules/oceanbaseash-1.0.tm
+  s_b05786d2592133::t_1c11a10f6a7b1d 54-56
+scripts/tcl/oceanbase/tproch/ob_tproch_run.tcl
+  s_b05786d2592133::t_ccb6a5335c0b5b 11
+  s_b05786d2592133::t_bb607d13c2d337 18
+  s_b05786d2592133::t_cd609548e1b23c 1-10,12-17,19-31
+scripts/tcl/oceanbase/tproch/ob_tproch_buildschema.tcl
+  s_b05786d2592133::t_cd609548e1b23c 1-19
+scripts/tcl/oceanbase/tprocc/ob_tprocc.sh
+  s_b05786d2592133::t_cd609548e1b23c 3-6,18,20-21,23-24,26-27,29-31
+  s_b05786d2592133::t_3a91fb15dc3337 1-2,7-17,19,22,25,28
+modules/oceanbasecommon-1.0.tm
+  s_b05786d2592133::t_1c11a10f6a7b1d 26-65,140-143
+  s_b05786d2592133::t_900dfc2184f620 71-93
+  s_b05786d2592133::t_e9a12d0619e480 66-70
+  s_b05786d2592133::t_f3656944b3a2e4 94-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "2d819d87df56baca92540c52fac9f7068f18f61c",
+  "prompts": {},
+  "sessions": {
+    "s_b05786d2592133": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a730-7d54-77e3-8509-fb0abdf39117",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Yu Shuaipeng <jackysp@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3a91fb15dc3337": 14,
+    "t_bb607d13c2d337": 14
+  }
+}
