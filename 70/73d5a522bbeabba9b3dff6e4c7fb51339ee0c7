@@ -1,0 +1,21 @@
+modules/tpcccommon-1.0.tm
+  s_b05786d2592133::t_4e0418840ef92c 206-216,231,235,239
+src/oceanbase/oboltp.tcl
+  s_b05786d2592133::t_ae76a4e3c54dd8 1436,1527
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "7073d5a522bbeabba9b3dff6e4c7fb51339ee0c7",
+  "prompts": {},
+  "sessions": {
+    "s_b05786d2592133": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a730-7d54-77e3-8509-fb0abdf39117",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Yu Shuaipeng <jackysp@gmail.com>"
+    }
+  }
+}
