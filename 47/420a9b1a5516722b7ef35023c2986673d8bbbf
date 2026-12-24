@@ -1,0 +1,22 @@
+src/oceanbase/obotc.tcl
+  s_b05786d2592133::t_518144f7790213 100-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "47420a9b1a5516722b7ef35023c2986673d8bbbf",
+  "prompts": {},
+  "sessions": {
+    "s_b05786d2592133": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a730-7d54-77e3-8509-fb0abdf39117",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Yu Shuaipeng <jackysp@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_518144f7790213": 14
+  }
+}
