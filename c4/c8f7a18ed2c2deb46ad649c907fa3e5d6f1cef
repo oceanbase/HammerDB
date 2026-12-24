@@ -1,0 +1,19 @@
+src/oceanbase/oboltp.tcl
+  s_b05786d2592133::t_d710650ab27914 56-58,88-92,95-108,110,1055,1064-1065,1067,1072-1073,1077-1085,1087-1089
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "c4c8f7a18ed2c2deb46ad649c907fa3e5d6f1cef",
+  "prompts": {},
+  "sessions": {
+    "s_b05786d2592133": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a730-7d54-77e3-8509-fb0abdf39117",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Yu Shuaipeng <jackysp@gmail.com>"
+    }
+  }
+}
