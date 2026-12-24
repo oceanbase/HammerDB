@@ -53,23 +53,9 @@ proc CreateStoredProcs { ob_handler } {
         DECLARE no_ol_quantity 		INTEGER;
         DECLARE no_o_all_local 		INTEGER;
         DECLARE o_id 			INTEGER;
-        DECLARE no_i_name		VARCHAR(24);
-        DECLARE no_i_price		DECIMAL(5,2);
-        DECLARE no_i_data		VARCHAR(50);
-        DECLARE no_s_quantity		DECIMAL(6);
-        DECLARE no_ol_amount		DECIMAL(6,2);
-        DECLARE no_s_dist_01		CHAR(24);
-        DECLARE no_s_dist_02		CHAR(24);
-        DECLARE no_s_dist_03		CHAR(24);
-        DECLARE no_s_dist_04		CHAR(24);
-        DECLARE no_s_dist_05		CHAR(24);
-        DECLARE no_s_dist_06		CHAR(24);
-        DECLARE no_s_dist_07		CHAR(24);
-        DECLARE no_s_dist_08		CHAR(24);
-        DECLARE no_s_dist_09		CHAR(24);
-        DECLARE no_s_dist_10		CHAR(24);
-        DECLARE no_ol_dist_info 	CHAR(24);
-        DECLARE no_s_data	   	VARCHAR(50);
+        DECLARE no_i_price      DECIMAL(5,2);
+        DECLARE no_ol_amount    DECIMAL(6,2);
+        DECLARE no_ol_dist_info CHAR(24);
         DECLARE x		        INTEGER;
         DECLARE rbk		       	INTEGER;
         DECLARE loop_counter    	INT;
@@ -98,54 +84,30 @@ proc CreateStoredProcs { ob_handler } {
         SET no_ol_i_id = FLOOR(1 + (RAND() * 100000));
         END IF;
         SET x = FLOOR(1 + (RAND() * 100));
-        IF ( x > 1 )
-        THEN
         SET no_ol_supply_w_id = no_w_id;
-        ELSE
-        SET no_ol_supply_w_id = no_w_id;
-        SET no_o_all_local = 0;
-        WHILE ((no_ol_supply_w_id = no_w_id) AND (no_max_w_id != 1)) DO
-        SET no_ol_supply_w_id = FLOOR(1 + (RAND() * no_max_w_id));
-        END WHILE;
+        IF x = 1 AND no_max_w_id > 1 THEN
+            SET no_o_all_local = 0;
+            WHILE no_ol_supply_w_id = no_w_id DO
+                SET no_ol_supply_w_id = FLOOR(1 + (RAND() * no_max_w_id));
+            END WHILE;
         END IF;
         SET no_ol_quantity = FLOOR(1 + (RAND() * 10));
-        SELECT i_price, i_name, i_data INTO no_i_price, no_i_name, no_i_data
-        FROM item WHERE i_id = no_ol_i_id;
-        SELECT s_quantity, s_data, s_dist_01, s_dist_02, s_dist_03, s_dist_04, s_dist_05, s_dist_06, s_dist_07, s_dist_08, s_dist_09, s_dist_10
-        INTO no_s_quantity, no_s_data, no_s_dist_01, no_s_dist_02, no_s_dist_03, no_s_dist_04, no_s_dist_05, no_s_dist_06, no_s_dist_07, no_s_dist_08, no_s_dist_09, no_s_dist_10
+        SELECT i_price INTO no_i_price FROM item WHERE i_id = no_ol_i_id;
+        -- Deduct from the locked row so concurrent districts cannot overwrite each other.
+        UPDATE stock
+        SET s_quantity = CASE WHEN s_quantity >= no_ol_quantity + 10
+                              THEN s_quantity - no_ol_quantity
+                              ELSE s_quantity - no_ol_quantity + 91 END
+        WHERE s_i_id = no_ol_i_id AND s_w_id = no_ol_supply_w_id;
+        SELECT CASE no_d_id
+            WHEN 1 THEN s_dist_01 WHEN 2 THEN s_dist_02
+            WHEN 3 THEN s_dist_03 WHEN 4 THEN s_dist_04
+            WHEN 5 THEN s_dist_05 WHEN 6 THEN s_dist_06
+            WHEN 7 THEN s_dist_07 WHEN 8 THEN s_dist_08
+            WHEN 9 THEN s_dist_09 WHEN 10 THEN s_dist_10
+        END INTO no_ol_dist_info
         FROM stock WHERE s_i_id = no_ol_i_id AND s_w_id = no_ol_supply_w_id;
-        IF ( no_s_quantity > no_ol_quantity )
-        THEN
-        SET no_s_quantity = ( no_s_quantity - no_ol_quantity );
-        ELSE
-        SET no_s_quantity = ( no_s_quantity - no_ol_quantity + 91 );
-        END IF;
-        UPDATE stock SET s_quantity = no_s_quantity
-        WHERE s_i_id = no_ol_i_id
-        AND s_w_id = no_ol_supply_w_id;
-        SET no_ol_amount = (  no_ol_quantity * no_i_price * ( 1 + no_w_tax + no_d_tax ) * ( 1 - no_c_discount ) );
-        CASE no_d_id
-        WHEN 1 THEN
-        SET no_ol_dist_info = no_s_dist_01;
-        WHEN 2 THEN
-        SET no_ol_dist_info = no_s_dist_02;
-        WHEN 3 THEN
-        SET no_ol_dist_info = no_s_dist_03;
-        WHEN 4 THEN
-        SET no_ol_dist_info = no_s_dist_04;
-        WHEN 5 THEN
-        SET no_ol_dist_info = no_s_dist_05;
-        WHEN 6 THEN
-        SET no_ol_dist_info = no_s_dist_06;
-        WHEN 7 THEN
-        SET no_ol_dist_info = no_s_dist_07;
-        WHEN 8 THEN
-        SET no_ol_dist_info = no_s_dist_08;
-        WHEN 9 THEN
-        SET no_ol_dist_info = no_s_dist_09;
-        WHEN 10 THEN
-        SET no_ol_dist_info = no_s_dist_10;
-        END CASE;
+        SET no_ol_amount = no_ol_quantity * no_i_price * (1 + no_w_tax + no_d_tax) * (1 - no_c_discount);
         INSERT INTO order_line (ol_o_id, ol_d_id, ol_w_id, ol_number, ol_i_id, ol_supply_w_id, ol_quantity, ol_amount, ol_dist_info)
         VALUES (o_id, no_d_id, no_w_id, loop_counter, no_ol_i_id, no_ol_supply_w_id, no_ol_quantity, no_ol_amount, no_ol_dist_info);
         set loop_counter = loop_counter + 1;
@@ -1090,6 +1052,7 @@ proc neword { ob_handler no_w_id w_id_input prepare RAISEERROR } {
     set no_w_tax [ lindex $cust_ware 3 ]
     set no_d_tax [ lindex $o_id_tax_list 1 ]
     set rbk [ RandomNumber 1 99 ]
+    set dist_column [format "s_dist_%02d" $no_d_id]
     set loop_counter 1
     while { $loop_counter <= $ol_cnt } {
       if { ($loop_counter eq $ol_cnt) && $rbk eq 1 } {
@@ -1098,44 +1061,32 @@ proc neword { ob_handler no_w_id w_id_input prepare RAISEERROR } {
         set no_ol_i_id [ RandomNumber 1 100000 ]
       }
       set x [ RandomNumber 1 100 ]
-      if { $x > 1 } {
-        set no_ol_supply_w_id $no_w_id
-      } else {
-        set no_ol_supply_w_id $no_w_id
+      set no_ol_supply_w_id $no_w_id
+      if { $x == 1 && $no_max_w_id > 1 } {
         set no_o_all_local 0
-        while { ($no_ol_supply_w_id eq $no_w_id) && ($no_max_w_id != 1) } {
+        while { $no_ol_supply_w_id == $no_w_id } {
           set no_ol_supply_w_id [ RandomNumber 1 $no_max_w_id ]
         }
       }
       set no_ol_quantity [ RandomNumber 1 10 ]
-      set price_name_data [ obmysql::sel $ob_handler "SELECT i_price, i_name, i_data FROM item WHERE i_id = $no_ol_i_id" -flatlist ]
-      if { [ llength $price_name_data ] eq 0 } {
+      set price [ obmysql::sel $ob_handler "SELECT i_price FROM item WHERE i_id = $no_ol_i_id" -flatlist ]
+      if { ![llength $price] } {
         obmysql::rollback $ob_handler
         return
       }
-      set quantity_data_dist [ obmysql::sel $ob_handler "SELECT s_quantity, s_data, s_dist_01, s_dist_02, s_dist_03, s_dist_04, s_dist_05, s_dist_06, s_dist_07, s_dist_08, s_dist_09, s_dist_10 FROM stock WHERE s_i_id = $no_ol_i_id AND s_w_id = $no_ol_supply_w_id" -flatlist ]
-      set no_i_price [ lindex $price_name_data 0 ]
-      set no_s_quantity [ lindex $quantity_data_dist 0 ]
-      if { $no_s_quantity > $no_ol_quantity } {
-        set no_s_quantity [ expr {$no_s_quantity - $no_ol_quantity} ]
-      } else {
-        set no_s_quantity [ expr {$no_s_quantity - $no_ol_quantity + 91} ]
+      obmysqlexec $ob_handler "UPDATE stock
+        SET s_quantity = CASE WHEN s_quantity >= $no_ol_quantity + 10
+                              THEN s_quantity - $no_ol_quantity
+                              ELSE s_quantity - $no_ol_quantity + 91 END
+        WHERE s_i_id = $no_ol_i_id AND s_w_id = $no_ol_supply_w_id"
+      set dist [ obmysql::sel $ob_handler "SELECT $dist_column FROM stock WHERE s_i_id = $no_ol_i_id AND s_w_id = $no_ol_supply_w_id" -flatlist ]
+      if { ![llength $dist] } {
+        obmysql::rollback $ob_handler
+        return
       }
-      obmysqlexec $ob_handler "UPDATE stock SET s_quantity = $no_s_quantity WHERE s_i_id = $no_ol_i_id AND s_w_id = $no_ol_supply_w_id"
-      set no_ol_amount [ expr {($no_ol_quantity * $no_i_price * ( 1 + $no_w_tax + $no_d_tax ) * ( 1 - $no_c_discount ))} ]
-      switch $no_d_id {
-        1 { set no_ol_dist_info [ lindex $quantity_data_dist 2 ] }
-        2 { set no_ol_dist_info [ lindex $quantity_data_dist 3 ] }
-        3 { set no_ol_dist_info [ lindex $quantity_data_dist 4 ] }
-        4 { set no_ol_dist_info [ lindex $quantity_data_dist 5 ] }
-        5 { set no_ol_dist_info [ lindex $quantity_data_dist 6 ] }
-        6 { set no_ol_dist_info [ lindex $quantity_data_dist 7 ] }
-        7 { set no_ol_dist_info [ lindex $quantity_data_dist 8 ] }
-        8 { set no_ol_dist_info [ lindex $quantity_data_dist 9 ] }
-        9 { set no_ol_dist_info [ lindex $quantity_data_dist 10 ] }
-        10 { set no_ol_dist_info [ lindex $quantity_data_dist 11 ] }
-      }
-      obmysqlexec $ob_handler "INSERT INTO order_line (ol_o_id, ol_d_id, ol_w_id, ol_number, ol_i_id, ol_supply_w_id, ol_quantity, ol_amount, ol_dist_info) VALUES ($o_id, $no_d_id, $no_w_id, $loop_counter, $no_ol_i_id, $no_ol_supply_w_id, $no_ol_quantity, $no_ol_amount, '$no_ol_dist_info')"
+      set no_ol_dist_info [lindex $dist 0]
+      set no_ol_amount [expr {$no_ol_quantity * [lindex $price 0] * (1 + $no_w_tax + $no_d_tax) * (1 - $no_c_discount)}]
+      obmysqlexec $ob_handler "INSERT INTO order_line (ol_o_id, ol_d_id, ol_w_id, ol_number, ol_i_id, ol_supply_w_id, ol_quantity, ol_amount, ol_dist_info) VALUES ($o_id, $no_d_id, $no_w_id, $loop_counter, $no_ol_i_id, $no_ol_supply_w_id, $no_ol_quantity, CAST($no_ol_amount AS DECIMAL(6,2)), '$no_ol_dist_info')"
       incr loop_counter
     }
     obmysqlexec $ob_handler "INSERT INTO orders (o_id, o_d_id, o_w_id, o_c_id, o_entry_d, o_ol_cnt, o_all_local) VALUES ($o_id, $no_d_id, $no_w_id, $no_c_id, $date, $ol_cnt, $no_o_all_local)"
