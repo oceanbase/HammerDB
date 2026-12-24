@@ -1433,7 +1433,7 @@ proc run_client {clientname} {
             if {$KEYANDTHINK} {
                 if {[tsv::get application abort]} {break}
                 if {$async_scale} {
-                    async_thinktime $think $clientname $request $async_verbose
+                    async_thinktime $think $clientname $request $async_verbose true
                 } else {thinktime $think}
             }
         }
@@ -1524,7 +1524,7 @@ switch $myposition {
     default {
         if {$async_scale} {
             promise::async simulate_client {clientname delay} {
-                async_time $delay
+                async_time $delay true
                 if {[tsv::get application abort]} {return "$clientname:abort before login"}
                 run_client $clientname
                 return "$clientname:complete"
