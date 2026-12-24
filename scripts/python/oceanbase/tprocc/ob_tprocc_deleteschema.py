@@ -1,11 +1,17 @@
-# Run with hammerdbcli py auto from the HammerDB root.
-import sys
+print("SETTING CONFIGURATION")
+dbset('db', 'ob')
+dbset('bm', 'TPC-C')
 
-try:
-    from scripts.python.oceanbase.common import main
-    main('TPROC-C', 'delete')
-except Exception:
-    import traceback
-    traceback.print_exc()
-    sys.exit(1)
-sys.exit(0)
+diset('connection', 'ob_host', '127.0.0.1')
+diset('connection', 'ob_port', '2881')
+diset('connection', 'ob_tenant', 'hammerdb')
+diset('connection', 'ob_cluster', '{}')
+
+diset('tpcc', 'ob_user', 'root')
+diset('tpcc', 'ob_pass', '{}')
+diset('tpcc', 'ob_dbase', 'tpcc')
+
+print("DROP SCHEMA STARTED")
+deleteschema()
+print("DROP SCHEMA COMPLETED")
+exit()

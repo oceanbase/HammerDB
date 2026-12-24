@@ -51,9 +51,9 @@ namespace eval oceanbaseash {
         if {$port > 65535} {error "Invalid OceanBase ASH port"}
         set prefix [expr {$workload eq "TPC-C" ? "ob_" : "ob_tpch_"}]
         set section [expr {$workload eq "TPC-C" ? "tpcc" : "tpch"}]
-        set user [::oceanbase::mysql::username [dict get $configuration $section ${prefix}user] [dict get $c ob_tenant] [dict get $c ob_cluster]]
-        set password [::oceanbase::mysql::decode_password [dict get $configuration $section ${prefix}pass]]
-        set options [list -host [dict get $c ob_host] -port $port -user $user -password $password]
+        set user [::oceanbasecommon::username [dict get $configuration $section ${prefix}user] [dict get $c ob_tenant] [dict get $c ob_cluster]]
+        set password [::oceanbasecommon::decode_password [dict get $configuration $section ${prefix}pass]]
+        set options [list -host [::oceanbasecommon::tcp_host [dict get $c ob_host]] -port $port -user $user -password $password]
         lappend options {*}[::oceanbasecommon::ssl_options $configuration]
         return [dict create options $options timeout [integer [dict get $c ob_query_timeout] 1]]
     }

@@ -121,6 +121,86 @@ namespace eval oceanbaseconfig {
         return $configuration
     }
 
+    proc check_mode {config} {
+        if {[dict exists $config connection ob_compatibility_mode] &&
+            ![string equal -nocase [dict get $config connection ob_compatibility_mode] mysql]} {
+            error "OceanBase currently supports only MySQL-compatible tenants"
+        }
+    }
+
+    proc boolean_option {key} {
+        expr {$key in {ob_ssl ob_ssl_two_way ob_distributed_schema
+            ob_prepared ob_no_stored_procs ob_raiseerror ob_keyandthink
+            ob_allwarehouse ob_timeprofile ob_tpch_optimized_schema
+            ob_raise_query_error ob_verbose ob_refresh_on ob_refresh_verbose
+            ob_history_pk ob_async_scale ob_async_verbose ob_connect_pool ob_cloud_query}}
+    }
+
+    proc validate {config} {
+        package require oceanbasecommon
+        check_mode $config
+        set config [normalize $config]
+        foreach {group key minimum maximum} {
+            connection ob_port 1 65535
+            connection ob_query_timeout 1 86400
+            tpcc ob_partition_count 1 8192
+            tpch ob_tpch_partition_count 1 8192
+            tpcc ob_async_client 1 2147483647
+            tpcc ob_async_delay 0 2147483647
+            tpcc ob_count_ware 1 100000
+            tpcc ob_num_vu 1 512
+            tpcc ob_total_iterations 1 2147483647
+            tpcc ob_rampup 0 2147483647
+            tpcc ob_duration 1 2147483647
+            tpch ob_num_tpch_threads 1 512
+            tpch ob_total_querysets 1 2147483647
+            tpch ob_update_sets 1 2147483647
+            tpch ob_trickle_refresh 0 2147483647
+        } {
+            if {[dict exists $config $group $key]} {
+                set value [dict get $config $group $key]
+                if {![string is integer -strict $value] || $value < $minimum || $value > $maximum} {
+                    error "$key must be an integer from $minimum to $maximum"
+                }
+            }
+        }
+        dict for {group values} $config {
+            dict for {key value} $values {
+                if {[boolean_option $key] && $value ni {true false}} {error "$key must be true or false"}
+            }
+        }
+        if {[dict exists $config tpcc ob_driver] && [dict get $config tpcc ob_driver] ni {test timed}} {error "Driver must be test or timed"}
+        if {[dict exists $config tpch ob_scale_fact] && [dict get $config tpch ob_scale_fact] ni {1 10 30 100 300 1000 3000 10000 30000 100000}} {
+            error "Unsupported TPROC-H scale factor"
+        }
+        set tenant [dict get $config connection ob_tenant]
+        set cluster [dict get $config connection ob_cluster]
+        foreach {group prefix} {tpcc ob_ tpch ob_tpch_} {
+            ::oceanbasecommon::username [dict get $config $group ${prefix}user] $tenant $cluster
+            set db [dict get $config $group ${prefix}dbase]
+            if {$db eq "" || [regexp {[`\x00]} $db]} {error "Invalid OceanBase database name"}
+        }
+        if {[dict get $config tpcc ob_connect_pool]} {
+            if {[dict get $config tpcc ob_no_stored_procs]} {error "Cluster Connect Pool requires stored procedures"}
+            dict set config tpcc ob_prepared true
+        }
+        if {[dict get $config tpcc ob_async_scale]} {dict set config tpcc ob_keyandthink true}
+        return $config
+    }
+
+    # Return a copy for the current workload. Persist the user and routing fields separately.
+    proc workload {config group} {
+        set config [validate $config]
+        set prefix [expr {$group eq "tpcc" ? "ob_" : "ob_tpch_"}]
+        set user [dict get $config $group ${prefix}user]
+        set tenant [dict get $config connection ob_tenant]
+        set cluster [dict get $config connection ob_cluster]
+        dict set config $group ${prefix}user [::oceanbasecommon::username $user $tenant $cluster]
+        dict set config $group ${prefix}pass [::oceanbasecommon::decode_password [dict get $config $group ${prefix}pass]]
+        dict set config connection ob_ssl_options [::oceanbasecommon::ssl_options $config]
+        return $config
+    }
+
     proc normalize {configuration} {
         foreach {group key} {
             connection ob_socket

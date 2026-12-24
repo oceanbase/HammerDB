@@ -1,11 +1,5 @@
-# Run with hammerdbcli py auto from the HammerDB root.
-import sys
-
-try:
-    from scripts.python.oceanbase.common import main
-    main('TPROC-C', 'result')
-except Exception:
-    import traceback
-    traceback.print_exc()
-    sys.exit(1)
-sys.exit(0)
+import os
+tmpdir = os.getenv('TMP')
+outputfile = os.path.join(tmpdir, 'ob_tprocc')
+exec(open('./scripts/python/generic/generic_tprocc_result.py').read())
+exit()

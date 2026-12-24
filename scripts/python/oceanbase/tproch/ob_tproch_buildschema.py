@@ -1,11 +1,20 @@
-# Run with hammerdbcli py auto from the HammerDB root.
-import sys
+print("SETTING CONFIGURATION")
+dbset('db', 'ob')
+dbset('bm', 'TPC-H')
 
-try:
-    from scripts.python.oceanbase.common import main
-    main('TPROC-H', 'build')
-except Exception:
-    import traceback
-    traceback.print_exc()
-    sys.exit(1)
-sys.exit(0)
+diset('connection', 'ob_host', '127.0.0.1')
+diset('connection', 'ob_port', '2881')
+diset('connection', 'ob_tenant', 'hammerdb')
+diset('connection', 'ob_cluster', '{}')
+
+diset('tpch', 'ob_scale_fact', '1')
+diset('tpch', 'ob_num_tpch_threads', '1')
+diset('tpch', 'ob_tpch_optimized_schema', 'false')
+diset('tpch', 'ob_tpch_user', 'root')
+diset('tpch', 'ob_tpch_pass', '{}')
+diset('tpch', 'ob_tpch_dbase', 'tpch')
+
+print("SCHEMA BUILD STARTED")
+buildschema()
+print("SCHEMA BUILD COMPLETED")
+exit()

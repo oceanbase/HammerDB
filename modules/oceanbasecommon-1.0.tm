@@ -23,6 +23,84 @@ namespace eval oceanbasecommon {
         }
     }
 
+    proc username {user tenant cluster} {
+        foreach part [list $user $tenant $cluster] {
+            if {[regexp {[@#:\s]} $part]} {error "Use separate user, tenant and cluster fields without @, #, : or whitespace"}
+        }
+        if {$user eq ""} {error "OceanBase user is required"}
+        if {$cluster ne ""} {
+            if {$tenant eq ""} {error "OceanBase tenant is required with a cluster"}
+            return "$user@$tenant#$cluster"
+        }
+        # OB Cloud endpoints already identify the tenant, so a bare user is valid.
+        if {$tenant eq ""} {return $user}
+        return "$user@$tenant"
+    }
+
+    proc decode_password {value} {
+        # diset/GUI store quotemeta escapes. Decode only that alphabet, leaving
+        # literal backslashes (for example in a password containing \n) alone.
+        if {[info exists ::quote_passwords] && !$::quote_passwords} {return $value}
+        return [regsub -all {\\([][#$;{}])} $value {\1}]
+    }
+
+    # Connector/C treats localhost as a Unix socket. OceanBase uses TCP.
+    proc tcp_host {host} {
+        if {[string equal -nocase $host localhost]} {return 127.0.0.1}
+        return $host
+    }
+
+    proc connect {host port ssl_options user password {db {}}} {
+        set handle [obmysqlconnect -host [tcp_host $host] -port $port {*}$ssl_options -user $user -password $password]
+        try {
+            configure_session $handle
+            if {$db ne ""} {obmysqluse $handle $db}
+            obmysql::autocommit $handle 0
+            return $handle
+        } on error {message options} {
+            catch {obmysqlclose $handle}
+            return -options $options $message
+        }
+    }
+
+    proc version {handle} {
+        lassign [lindex [obmysql::sel $handle "SELECT VERSION(), @@version_comment" -list] 0] version comment
+        return "DBVersion:$version VersionComment:$comment"
+    }
+
+    # Keep rows intact for verbose output and row counts. For TPROC-H Q15
+    # only the SELECT is timed, and the view is removed even if it fails.
+    proc timed_query {handle sql raiseerror {uses_view false}} {
+        try {
+            if {$uses_view} {
+                lassign [split $sql ";"] create_view sql drop_view
+                obmysql::exec $handle $create_view
+            }
+            try {
+                set start [clock clicks -millisec]
+                set rows [obmysql::sel $handle $sql -list]
+                set seconds [expr {([clock clicks -millisec] - $start) / 1000.0}]
+            } finally {
+                if {$uses_view} {obmysql::exec $handle $drop_view}
+            }
+            return [list $seconds $rows]
+        } on error {message options} {
+            if {$raiseerror} {return -options $options "Query error: $message"}
+            puts "Query error: $message"
+            return [list 0 {}]
+        }
+    }
+
+    proc create_database {handle db} {
+        puts "CHECKING DATABASE $db"
+        obmysqlexec $handle "CREATE DATABASE IF NOT EXISTS `$db` CHARACTER SET latin1 COLLATE latin1_swedish_ci"
+        obmysqluse $handle $db
+        if {[llength [obmysql::sel $handle "SHOW TABLES" -flatlist]]} {
+            error "Database $db is not empty. Specify a new or empty database."
+        }
+        obmysqlexec $handle "SET FOREIGN_KEY_CHECKS = 0"
+    }
+
     proc ssl_options {configuration} {
         set c [dict get $configuration connection]
         if {[dict get $c ob_ssl] ne "true"} {return {-ssl false}}
@@ -57,22 +135,12 @@ namespace eval oceanbasecommon {
         foreach key {ob_host ob_port ob_user ob_dbase ob_ssl_options} {
             if {![dict exists $configuration $key]} {error "OceanBase connect pool is missing $key"}
         }
-        set user [dict get $configuration ob_user]
-        set tenant [dict get $configuration ob_tenant]
-        set cluster [dict get $configuration ob_cluster]
-        foreach part [list $user $tenant $cluster] {
-            if {[regexp {[@#:\s]} $part]} {error "Connect pool requires separate user, tenant and cluster fields"}
-        }
-        if {$user eq "" || ($cluster ne "" && $tenant eq "")} {error "Invalid OceanBase connect pool user or tenant"}
-        if {$tenant ne ""} {append user @$tenant}
-        if {$cluster ne ""} {append user #$cluster}
         set port [dict get $configuration ob_port]
         if {![string is integer -strict $port] || $port < 1 || $port > 65535} {error "Invalid OceanBase connect pool port"}
-        set mapped [dict create mysql_user $user mysql_socket null]
-        foreach key {host port pass dbase ssl_options} {dict set mapped mysql_$key [dict get $configuration ob_$key]}
-        # Validate the option list before it enters generated connection code.
-        dict size [dict get $mapped mysql_ssl_options]
-        return $mapped
+        set user [username [dict get $configuration ob_user] [dict get $configuration ob_tenant] [dict get $configuration ob_cluster]]
+        set ssl [dict get $configuration ob_ssl_options]
+        dict size $ssl
+        return [connect [dict get $configuration ob_host] $port $ssl $user [dict get $configuration ob_pass] [dict get $configuration ob_dbase]]
     }
 
     proc counter_sql {} {
