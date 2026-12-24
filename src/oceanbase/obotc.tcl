@@ -97,7 +97,8 @@ proc tcount_ob {bm interval masterthread} {
                 }
             }
             catch {obmysqlclose $handle}
-            thread::send -async $MASTER post_kill_transcount_cleanup
+            # The CLI may already have exited after tcstop. Always release the worker.
+            catch {thread::send -async $MASTER post_kill_transcount_cleanup}
             thread::release
         }
         thread::wait
