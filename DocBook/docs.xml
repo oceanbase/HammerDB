@@ -2299,9 +2299,22 @@ export ORACLE_LIBRARY=/opt/HammerDB-6.1/lib/libclntsh.so
         OBProxy connection, enter the proxy host and port and the cluster
         name for routing. For a cloud endpoint that identifies the tenant,
         leave both the tenant and cluster names empty. HammerDB uses TCP
-        for all OceanBase connections. The transaction counter and the timed
-        TPROC-C driver require read access to
+        for all OceanBase connections. TPROC-C schema checks require
+        temporary tables, including when connecting through OBProxy.
+        The transaction counter and the timed TPROC-C driver require read access to
         <literal>oceanbase.GV$SYSSTAT</literal>.</para>
+
+        <para>When building a TPROC-C schema, HammerDB checks whether the
+        tenant supports the JSON functions needed for bulk New Order
+        processing. The bulk procedure updates stock and inserts order
+        lines in batches. If multiple lines order the same item from the
+        same warehouse, it updates stock in line order and still inserts
+        all the lines in one statement. If the tenant fails the check or
+        rejects the bulk procedure, HammerDB tries to install the
+        row-by-row procedure. The build log
+        shows which procedure was installed. Existing schemas keep their
+        installed procedures. The client-side SQL driver always processes
+        one line at a time.</para>
 
         <para>For a distributed schema, enable <guilabel>Distributed
         schema</guilabel> and set the partition count before building.

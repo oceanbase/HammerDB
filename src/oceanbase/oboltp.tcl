@@ -21,19 +21,8 @@ oceanbasecommon::configure $ob_query_timeout
     .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
 if [catch {package require tpcccommon} ] { error "Failed to load tpcc common functions" } else { namespace import tpcccommon::* }
 
-proc CreateStoredProcs { ob_handler } {
-    puts "CREATING TPCC STORED PROCEDURES"
-    # Stored procedure parameters must use the collation of the customer name index.
-    set name_columns [obmysql::sel $ob_handler {SELECT COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'customer' AND COLUMN_NAME IN ('c_first', 'c_last') ORDER BY COLUMN_NAME} -list]
-    if {[llength $name_columns] != 2 || [lindex $name_columns 0 0] ne "c_first" || [lindex $name_columns 1 0] ne "c_last"} {
-        error "Cannot determine the OceanBase customer name character set"
-    }
-    lassign [lindex $name_columns 0] column_name name_charset name_collation
-    if {[lrange [lindex $name_columns 1] 1 end] ne [list $name_charset $name_collation] || ![regexp {^[a-zA-Z0-9_]+$} $name_charset] || ![regexp {^[a-zA-Z0-9_]+$} $name_collation]} {
-        error "OceanBase customer name columns must have matching character sets and collations"
-    }
-    obmysql::exec $ob_handler "SET NAMES $name_charset COLLATE $name_collation"
-    set sql(1) { CREATE PROCEDURE `NEWORD` (
+proc NewOrderSQL {bulk} {
+    set sql {CREATE PROCEDURE `NEWORD` (
         no_w_id		INTEGER,
         no_max_w_id		INTEGER,
         no_d_id		INTEGER,
@@ -47,18 +36,26 @@ proc CreateStoredProcs { ob_handler } {
         INOUT no_d_next_o_id 	INTEGER,
         IN timestamp 		DATETIME
         )
-        BEGIN
-        DECLARE no_ol_supply_w_id	INTEGER;
-        DECLARE no_ol_i_id		INTEGER;
-        DECLARE no_ol_quantity 		INTEGER;
-        DECLARE no_o_all_local 		INTEGER;
-        DECLARE o_id 			INTEGER;
-        DECLARE no_i_price      DECIMAL(5,2);
-        DECLARE no_ol_amount    DECIMAL(6,2);
-        DECLARE no_ol_dist_info CHAR(24);
-        DECLARE x		        INTEGER;
-        DECLARE rbk		       	INTEGER;
-        DECLARE loop_counter    	INT;
+    new_order_txn: BEGIN
+        DECLARE no_ol_supply_w_id INTEGER;
+        DECLARE no_ol_i_id INTEGER;
+        DECLARE no_ol_quantity INTEGER;
+        DECLARE no_o_all_local INTEGER;
+        DECLARE o_id INTEGER;
+        DECLARE x INTEGER;
+        DECLARE rbk INTEGER;
+        DECLARE loop_counter INT;}
+    if {$bulk} {
+        append sql {
+        DECLARE lines_json JSON DEFAULT JSON_ARRAY();
+        DECLARE duplicate_stock INT DEFAULT 0;}
+    } else {
+        append sql {
+        DECLARE no_i_price DECIMAL(5,2);
+        DECLARE no_ol_amount DECIMAL(6,2);
+        DECLARE no_ol_dist_info CHAR(24);}
+    }
+    append sql {
         DECLARE `Constraint Violation` CONDITION FOR SQLSTATE '23000';
         DECLARE EXIT HANDLER FOR `Constraint Violation` ROLLBACK;
         DECLARE EXIT HANDLER FOR NOT FOUND ROLLBACK;
@@ -77,45 +74,134 @@ proc CreateStoredProcs { ob_handler } {
         SET rbk = FLOOR(1 + (RAND() * 99));
         SET loop_counter = 1;
         WHILE loop_counter <= no_o_ol_cnt DO
-        IF ((loop_counter = no_o_ol_cnt) AND (rbk = 1))
-        THEN
-        SET no_ol_i_id = 100001;
+            IF loop_counter = no_o_ol_cnt AND rbk = 1 THEN
+                SET no_ol_i_id = 100001;
+            ELSE
+                SET no_ol_i_id = FLOOR(1 + (RAND() * 100000));
+            END IF;
+            SET x = FLOOR(1 + (RAND() * 100));
+            SET no_ol_supply_w_id = no_w_id;
+            IF x = 1 AND no_max_w_id > 1 THEN
+                SET no_o_all_local = 0;
+                WHILE no_ol_supply_w_id = no_w_id DO
+                    SET no_ol_supply_w_id = FLOOR(1 + (RAND() * no_max_w_id));
+                END WHILE;
+            END IF;
+            SET no_ol_quantity = FLOOR(1 + (RAND() * 10));}
+
+    # The fallback and orders with repeated stock keys use the same atomic update.
+    set update_stock {UPDATE stock
+            SET s_quantity = CASE WHEN s_quantity >= no_ol_quantity + 10
+                                  THEN s_quantity - no_ol_quantity
+                                  ELSE s_quantity - no_ol_quantity + 91 END
+            WHERE s_i_id = no_ol_i_id AND s_w_id = no_ol_supply_w_id;}
+    set dist_info {CASE no_d_id
+                WHEN 1 THEN s_dist_01 WHEN 2 THEN s_dist_02
+                WHEN 3 THEN s_dist_03 WHEN 4 THEN s_dist_04
+                WHEN 5 THEN s_dist_05 WHEN 6 THEN s_dist_06
+                WHEN 7 THEN s_dist_07 WHEN 8 THEN s_dist_08
+                WHEN 9 THEN s_dist_09 WHEN 10 THEN s_dist_10
+            END}
+    if {$bulk} {
+        set order_lines {JSON_TABLE(lines_json, '$[*]' COLUMNS (
+                n FOR ORDINALITY, i INT PATH '$.i', w INT PATH '$.w', q INT PATH '$.q'
+            )) AS ol}
+        append sql {
+            IF JSON_CONTAINS(lines_json, JSON_OBJECT('i', no_ol_i_id, 'w', no_ol_supply_w_id)) THEN
+                SET duplicate_stock = 1;
+            END IF;
+            SET lines_json = JSON_ARRAY_APPEND(lines_json, '$',
+                JSON_OBJECT('i', no_ol_i_id, 'w', no_ol_supply_w_id, 'q', no_ol_quantity));
+            SET loop_counter = loop_counter + 1;
+        END WHILE;
+
+        -- An UPDATE join changes a matching stock row only once.
+        IF duplicate_stock = 0 THEN
+            UPDATE stock s JOIN } $order_lines {
+            ON s.s_i_id = ol.i AND s.s_w_id = ol.w
+            SET s.s_quantity = CASE WHEN s.s_quantity >= ol.q + 10
+                                    THEN s.s_quantity - ol.q
+                                    ELSE s.s_quantity - ol.q + 91 END;
         ELSE
-        SET no_ol_i_id = FLOOR(1 + (RAND() * 100000));
-        END IF;
-        SET x = FLOOR(1 + (RAND() * 100));
-        SET no_ol_supply_w_id = no_w_id;
-        IF x = 1 AND no_max_w_id > 1 THEN
-            SET no_o_all_local = 0;
-            WHILE no_ol_supply_w_id = no_w_id DO
-                SET no_ol_supply_w_id = FLOOR(1 + (RAND() * no_max_w_id));
+            -- Read each original line by ordinal. A variable JSON path can reuse the first line on OceanBase.
+            SET loop_counter = 1;
+            WHILE loop_counter <= no_o_ol_cnt DO
+                SELECT ol.i, ol.w, ol.q INTO no_ol_i_id, no_ol_supply_w_id, no_ol_quantity
+                FROM } $order_lines { WHERE ol.n = loop_counter;
+                } $update_stock {
+                SET loop_counter = loop_counter + 1;
             END WHILE;
         END IF;
-        SET no_ol_quantity = FLOOR(1 + (RAND() * 10));
-        SELECT i_price INTO no_i_price FROM item WHERE i_id = no_ol_i_id;
-        -- Deduct from the locked row so concurrent districts cannot overwrite each other.
-        UPDATE stock
-        SET s_quantity = CASE WHEN s_quantity >= no_ol_quantity + 10
-                              THEN s_quantity - no_ol_quantity
-                              ELSE s_quantity - no_ol_quantity + 91 END
-        WHERE s_i_id = no_ol_i_id AND s_w_id = no_ol_supply_w_id;
-        SELECT CASE no_d_id
-            WHEN 1 THEN s_dist_01 WHEN 2 THEN s_dist_02
-            WHEN 3 THEN s_dist_03 WHEN 4 THEN s_dist_04
-            WHEN 5 THEN s_dist_05 WHEN 6 THEN s_dist_06
-            WHEN 7 THEN s_dist_07 WHEN 8 THEN s_dist_08
-            WHEN 9 THEN s_dist_09 WHEN 10 THEN s_dist_10
-        END INTO no_ol_dist_info
-        FROM stock WHERE s_i_id = no_ol_i_id AND s_w_id = no_ol_supply_w_id;
-        SET no_ol_amount = no_ol_quantity * no_i_price * (1 + no_w_tax + no_d_tax) * (1 - no_c_discount);
+
         INSERT INTO order_line (ol_o_id, ol_d_id, ol_w_id, ol_number, ol_i_id, ol_supply_w_id, ol_quantity, ol_amount, ol_dist_info)
-        VALUES (o_id, no_d_id, no_w_id, loop_counter, no_ol_i_id, no_ol_supply_w_id, no_ol_quantity, no_ol_amount, no_ol_dist_info);
-        set loop_counter = loop_counter + 1;
-        END WHILE;
+        SELECT o_id, no_d_id, no_w_id, ol.n, ol.i, ol.w, ol.q,
+            CAST(ol.q * i.i_price * (1 + no_w_tax + no_d_tax) * (1 - no_c_discount) AS DECIMAL(6,2)),
+            } $dist_info {
+        FROM } $order_lines {
+        JOIN item i ON i.i_id = ol.i
+        JOIN stock s ON s.s_i_id = ol.i AND s.s_w_id = ol.w;
+        -- A missing item (including the forced invalid last item) or stock row must abort the whole order.
+        IF ROW_COUNT() <> no_o_ol_cnt THEN
+            ROLLBACK;
+            LEAVE new_order_txn;
+        END IF;}
+    } else {
+        append sql {
+            SELECT i_price INTO no_i_price FROM item WHERE i_id = no_ol_i_id;
+            } $update_stock {
+            SELECT } $dist_info { INTO no_ol_dist_info
+            FROM stock WHERE s_i_id = no_ol_i_id AND s_w_id = no_ol_supply_w_id;
+            SET no_ol_amount = no_ol_quantity * no_i_price * (1 + no_w_tax + no_d_tax) * (1 - no_c_discount);
+            INSERT INTO order_line (ol_o_id, ol_d_id, ol_w_id, ol_number, ol_i_id, ol_supply_w_id, ol_quantity, ol_amount, ol_dist_info)
+            VALUES (o_id, no_d_id, no_w_id, loop_counter, no_ol_i_id, no_ol_supply_w_id, no_ol_quantity, no_ol_amount, no_ol_dist_info);
+            SET loop_counter = loop_counter + 1;
+        END WHILE;}
+    }
+    append sql {
         INSERT INTO orders (o_id, o_d_id, o_w_id, o_c_id, o_entry_d, o_ol_cnt, o_all_local) VALUES (o_id, no_d_id, no_w_id, no_c_id, timestamp, no_o_ol_cnt, no_o_all_local);
         INSERT INTO new_order (no_o_id, no_d_id, no_w_id) VALUES (o_id, no_d_id, no_w_id);
         COMMIT;
     END }
+    return $sql
+}
+
+proc CreateNewOrder {ob_handler} {
+    # Check the tenant's JSON functions and line numbering without creating a probe procedure.
+    set probe {
+        SELECT jt.n FROM JSON_TABLE(
+            JSON_ARRAY_APPEND(JSON_ARRAY(JSON_OBJECT('i', 1, 'w', 2)), '$', JSON_OBJECT('i', 2, 'w', 1)),
+            '$[*]' COLUMNS (n FOR ORDINALITY, i INT PATH '$.i', w INT PATH '$.w')
+        ) AS jt
+        WHERE JSON_CONTAINS(JSON_ARRAY(JSON_OBJECT('i', 2, 'w', 1, 'q', 3)), JSON_OBJECT('i', jt.i, 'w', jt.w))
+    }
+    if {[catch {obmysql::sel $ob_handler $probe -flatlist} result] || $result ne "2"} {
+        puts "New Order JSON capability check failed ($result)"
+    } else {
+        # Also check that the tenant accepts the bulk SQL inside a stored procedure.
+        set sql [NewOrderSQL true]
+        if {![catch {obmysqlexec $ob_handler $sql} message]} {
+            puts "Using bulk New Order with JSON_TABLE"
+            return
+        }
+        puts "Cannot create bulk New Order ($message)"
+    }
+    obmysqlexec $ob_handler [NewOrderSQL false]
+    puts "Using row-by-row New Order"
+}
+
+proc CreateStoredProcs { ob_handler } {
+    puts "CREATING TPCC STORED PROCEDURES"
+    # Stored procedure parameters must use the collation of the customer name index.
+    set name_columns [obmysql::sel $ob_handler {SELECT COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'customer' AND COLUMN_NAME IN ('c_first', 'c_last') ORDER BY COLUMN_NAME} -list]
+    if {[llength $name_columns] != 2 || [lindex $name_columns 0 0] ne "c_first" || [lindex $name_columns 1 0] ne "c_last"} {
+        error "Cannot determine the OceanBase customer name character set"
+    }
+    lassign [lindex $name_columns 0] column_name name_charset name_collation
+    if {[lrange [lindex $name_columns 1] 1 end] ne [list $name_charset $name_collation] || ![regexp {^[a-zA-Z0-9_]+$} $name_charset] || ![regexp {^[a-zA-Z0-9_]+$} $name_collation]} {
+        error "OceanBase customer name columns must have matching character sets and collations"
+    }
+    obmysql::exec $ob_handler "SET NAMES $name_charset COLLATE $name_collation"
+    CreateNewOrder $ob_handler
     set sql(2) { CREATE PROCEDURE `DELIVERY`(
         d_w_id			INTEGER,
         d_o_carrier_id  	INTEGER,
@@ -397,7 +483,7 @@ proc CreateStoredProcs { ob_handler } {
         s_i_id = ol_i_id AND s_quantity < threshold;
         COMMIT;
     END }
-    for { set i 1 } { $i <= 5 } { incr i } {
+    for { set i 2 } { $i <= 5 } { incr i } {
         obmysqlexec $ob_handler $sql($i)
     }
     return
