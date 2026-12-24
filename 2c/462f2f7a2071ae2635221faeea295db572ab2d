@@ -1,0 +1,28 @@
+DocBook/docs.xml
+  s_b05786d2592133::t_90c188975ddfe9 2302-2304,2312-2314
+  s_b05786d2592133::t_4c7aab608bd22d 2307-2311,2315-2318
+src/oceanbase/oboltp.tcl
+  s_b05786d2592133::t_05319e6bdd7a36 52,57,148,159,166,168-204
+  s_b05786d2592133::t_b06fd856f8d466 24-25,39-51,53-56,58,77-124,126-132,135,137-147,149-158,160,165,167,486
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "2c462f2f7a2071ae2635221faeea295db572ab2d",
+  "prompts": {},
+  "sessions": {
+    "s_b05786d2592133": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a730-7d54-77e3-8509-fb0abdf39117",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Yu Shuaipeng <jackysp@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_05319e6bdd7a36": 17,
+    "t_4c7aab608bd22d": 17,
+    "t_90c188975ddfe9": 17
+  }
+}
