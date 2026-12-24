@@ -1,0 +1,41 @@
+src/generic/gentab.tcl
+  s_b05786d2592133::t_230dc7e41efd42 29
+src/generic/gencli.tcl
+  s_b05786d2592133::t_230dc7e41efd42 154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "bf0e4492cd61d4da67172ae0d659cdd64f365169",
+  "prompts": {},
+  "sessions": {
+    "s_b05786d2592133": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a730-7d54-77e3-8509-fb0abdf39117",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Yu Shuaipeng <jackysp@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_10e6aea9e11659": 14,
+    "t_1c11a10f6a7b1d": 13,
+    "t_230dc7e41efd42": 14,
+    "t_384241a6db35aa": 13,
+    "t_43feeeef8616de": 14,
+    "t_57ea934df3978d": 13,
+    "t_66b97fd3f6f8f3": 13,
+    "t_6d60a8442ea85f": 13,
+    "t_900dfc2184f620": 14,
+    "t_b8f6c1b41ecc2a": 13,
+    "t_ccb6a5335c0b5b": 14,
+    "t_cd609548e1b23c": 13,
+    "t_cd9bcb675142aa": 14,
+    "t_d3893f04f1f779": 13,
+    "t_d64c9c4746c7d3": 14,
+    "t_dbda417195c66c": 10,
+    "t_e9a12d0619e480": 13,
+    "t_f3656944b3a2e4": 13
+  }
+}
