@@ -1,0 +1,36 @@
+modules/ashcapture-1.0.tm
+  s_b05786d2592133::t_1abbf4010c34f9 12-13,120,294-309,311,314,334-335,347-348,368-370,415-416,433-435,457-458,469,473-474,491-578,645-649,678-680,693,702-708,717-750,769-773
+src/generic/genmetricscli.tcl
+  s_b05786d2592133::t_1abbf4010c34f9 105,111-126
+modules/jobs-1.0.tm
+  s_b05786d2592133::t_1abbf4010c34f9 29,34,58,70-77,108-117,119-132,142-150,196-200,208
+src/mariadb/mariaolap.tcl
+  s_b05786d2592133::t_1abbf4010c34f9 45-47
+modules/ashstore-1.0.tm
+  s_b05786d2592133::t_1abbf4010c34f9 8,60-168,181,194-197,222,254,268,275-349,392
+modules/ashreplay-1.0.tm
+  s_b05786d2592133::t_1abbf4010c34f9 4,246-247,275-276,278-288,310-312,314,317-322,332-333,336-340,415,473-480,482,485,655-656,661,696-700
+modules/wapp-1.1.tm
+  s_b05786d2592133::t_1abbf4010c34f9 458-465
+src/webservice/job-ash.js
+  s_b05786d2592133::t_1abbf4010c34f9 141,483,541,545,564,568,608,612,616,632,637,642,724,727
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "862a1c280a78b2bd402d212534394f4982e1d348",
+  "prompts": {},
+  "sessions": {
+    "s_b05786d2592133": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a730-7d54-77e3-8509-fb0abdf39117",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Yu Shuaipeng <jackysp@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1abbf4010c34f9": 19
+  }
+}
