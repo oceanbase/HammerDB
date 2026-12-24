@@ -1,23 +1,10 @@
 proc build_obtpch {} {
-    global maxvuser suppo ntimes threadscreated _ED configoceanbase
+    global configoceanbase
     setlocaltpchvars [oceanbaseconfig::workload $configoceanbase tpch]
     set message "Create a scale factor $ob_scale_fact OceanBase TPROC-H schema in database $ob_tpch_dbase\non $ob_host:$ob_port as $ob_tpch_user?"
     if {[tk_messageBox -title "Create Schema" -icon question -type yesno -message $message] ne "yes"} {return}
-    set maxvuser [expr {$ob_num_tpch_threads == 1 ? 1 : $ob_num_tpch_threads + 1}]
-    set suppo 1
-    set ntimes 1
-    ed_edit_clear
-    set _ED(packagekeyname) "OceanBase TPROC-H creation"
-    if {[catch {load_virtual} message]} {
-        puts "Failed to create threads for schema creation: $message"
-        return
-    }
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end "#!/usr/local/bin/tclsh9.0
-#LOAD LIBRARIES AND MODULES
-package require oceanbasecommon
-oceanbasecommon::load_client
-oceanbasecommon::configure $ob_query_timeout
-"
+    set users [expr {$ob_num_tpch_threads == 1 ? 1 : $ob_num_tpch_threads + 1}]
+    if {![obopt::start_schema TPROC-H creation $ob_query_timeout $users]} {return}
     .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
 if [catch {package require tpchcommon} ] { error "Failed to load tpch common functions" } else { namespace import tpchcommon::* }
 
@@ -323,234 +310,73 @@ proc mk_part { ob_handler start_rows end_rows scale_factor } {
     return
 }
 
-proc mk_order { ob_handler start_rows end_rows upd_num scale_factor} {
-    set refresh 100
-    set delta 1
-    set L_PKEY_MAX   [ expr {200000 * $scale_factor} ]
-    set O_CKEY_MAX [ expr {150000 * $scale_factor} ]
-    set O_ODATE_MAX [ expr {(92001 + 2557 - (121 + 30) - 1)} ]
-    for { set i $start_rows } { $i <= $end_rows } { incr i } {
-        if { $upd_num == 0 } {
-            set okey [ mk_sparse $i $upd_num ]
-        } else {
-            set okey [ mk_sparse $i [ expr {1 + $upd_num / (10000 / $refresh)} ] ]
-        }
-        set custkey [ RandomNumber 1 $O_CKEY_MAX ]
-        while { $custkey % 3 == 0 } {
-            set custkey [ expr {$custkey + $delta} ]
-            if { $custkey < $O_CKEY_MAX } { set min $custkey } else { set min $O_CKEY_MAX }
-            set custkey $min
-            set delta [ expr {$delta * -1} ]
-        }
-        if { ![ array exists ascdate ] } {
-            for { set d 1 } { $d <= 2557 } {incr d} {
-                set ascdate($d) [ mk_time $d ]
-            }
-        }
-        set tmp_date [ RandomNumber 92002 $O_ODATE_MAX ]
-        set date $ascdate([ expr {$tmp_date - 92001} ])
-        set opriority [ pick_str_1 o_oprio ]
-        set clk_num [ RandomNumber 1 [ expr {$scale_factor * 1000} ] ]
-        set clerk [ concat Clerk#[format %1.9d $clk_num]]
-        set comment [ TEXT_1 49 ]
-        set spriority 0
-        set totalprice 0
-        set orderstatus "O"
-        set ocnt 0
-        set lcnt [ RandomNumber 1 7 ]
-        #Lineitem Loop
-        for { set l 0 } { $l < $lcnt } {incr l} {
-            set lokey $okey
-            set llcnt [ expr {$l + 1} ]
-            set lquantity [ RandomNumber 1 50 ]
-            set ldiscount [format %1.2f [ expr [ RandomNumber 0 10 ] / 100.00 ]]
-            set ltax [format %1.2f [ expr [ RandomNumber 0 8 ] / 100.00 ]]
-            set linstruct [ pick_str_1 instruct ]
-            set lsmode [ pick_str_1 smode ]
-            set lcomment [ TEXT_1 27 ]
-            set lpartkey [ RandomNumber 1 $L_PKEY_MAX ]
-            set rprice [ rpb_routine $lpartkey ]
-            set supp_num [ RandomNumber 0 3 ]
-            set lsuppkey [ PART_SUPP_BRIDGE $lpartkey $supp_num $scale_factor ]
-            set leprice [format %4.2f [ expr {$rprice * $lquantity} ]]
-            foreach price { ldiscount ltax leprice } intprice { ldiscountint ltaxint lepriceint } { set $intprice [ expr { int(round([ set $price ] * 100)) } ]}
-            set totalprice [ expr {$totalprice + (($lepriceint * (100 - $ldiscountint)) / 100) * (100 + $ltaxint) / 100} ]
-            set s_date [ RandomNumber 1 121 ]
-            set s_date [ expr {$s_date + $tmp_date} ]
-            set c_date [ RandomNumber 30 90 ]
-            set c_date [ expr {$c_date + $tmp_date} ]
-            set r_date [ RandomNumber 1 30 ]
-            set r_date [ expr {$r_date + $s_date} ]
-            set lsdate $ascdate([ expr {$s_date - 92001} ])
-            set lcdate $ascdate([ expr {$c_date - 92001} ])
-            set lrdate $ascdate([ expr {$r_date - 92001} ])
-            if { [ julian $r_date ] <= 95168 } {
-                set lrflag [ pick_str_1 rflag ]
-            } else { set lrflag "N" }
-            if { [ julian $s_date ] <= 95168 } {
-                incr ocnt
-                set lstatus "F"
-            } else { set lstatus "O" }
-
-            append lineit_val_list (str_to_date('$lsdate','%Y-%b-%d'),'$lokey', '$ldiscount', '$leprice', '$lsuppkey', '$lquantity', '$lrflag', '$lpartkey', '$lstatus', '$ltax', str_to_date('$lcdate','%Y-%b-%d'), str_to_date('$lrdate','%Y-%b-%d'), '$lsmode', '$llcnt', '$linstruct', '$lcomment')
-
-            if { $l < [ expr $lcnt - 1 ] } {
-                append lineit_val_list ,
-            }
-        }
-	set totalprice [ expr double($totalprice) / 100 ]
-        if { $ocnt > 0} { set orderstatus "P" }
-        if { $ocnt == $lcnt } { set orderstatus "F" }
-
-        append order_val_list (str_to_date('$date','%Y-%b-%d'), '$okey', '$custkey', '$opriority', '$spriority', '$clerk', '$orderstatus', '$totalprice', '$comment')
-
-        if { ![ expr {$i % 1000} ]  || $i eq $end_rows } {
-            obmysql::exec $ob_handler "INSERT INTO LINEITEM (`L_SHIPDATE`, `L_ORDERKEY`, `L_DISCOUNT`, `L_EXTENDEDPRICE`, `L_SUPPKEY`, `L_QUANTITY`, `L_RETURNFLAG`, `L_PARTKEY`, `L_LINESTATUS`, `L_TAX`, `L_COMMITDATE`, `L_RECEIPTDATE`, `L_SHIPMODE`, `L_LINENUMBER`, `L_SHIPINSTRUCT`, `L_COMMENT`) VALUES $lineit_val_list"
-            obmysql::exec $ob_handler "INSERT INTO ORDERS (`O_ORDERDATE`, `O_ORDERKEY`, `O_CUSTKEY`, `O_ORDERPRIORITY`, `O_SHIPPRIORITY`, `O_CLERK`, `O_ORDERSTATUS`, `O_TOTALPRICE`, `O_COMMENT`) VALUES $order_val_list"
-            obmysql::commit $ob_handler
-            unset lineit_val_list
-            unset order_val_list
-        } else {
-            append order_val_list ,
-            append lineit_val_list ,
-        }
-        if { ![ expr {$i % 10000} ] } {
-            puts "Loading ORDERS/LINEITEM...$i"
-        }
-    }
-    obmysql::commit $ob_handler
-    puts "ORDERS and LINEITEM Done Rows $start_rows..$end_rows"
-    return
 }
-
+    ob_tpch_order_script
+    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
 proc do_tpch { host port ssl_options scale_fact user password db optimized partition_count num_vu} {
-    global dist_names dist_weights weights dists weights
-    ###############################################
-    #Generating following rows
-    #5 rows in region table
-    #25 rows in nation table
-    #SF * 10K rows in Supplier table
-    #SF * 150K rows in Customer table
-    #SF * 200K rows in Part table
-    #SF * 800K rows in Partsupp table
-    #SF * 1500K rows in Orders table
-    #SF * 6000K rows in Lineitem table
-    ###############################################
-    #update number always zero for first load
-    set upd_num 0
-    if { ![ array exists dists ] } { set_dists }
-    foreach i [ array names dists ] {
-        set_dist_list $i
+    global dists
+    if {![array exists dists]} {set_dists}
+    foreach name [array names dists] {set_dist_list $name}
+    set sup_rows [expr {$scale_fact * 10000}]
+    set role single
+    if {$num_vu > 1 && [chk_thread]} {
+        lassign [findvuhposition] myposition totalvirtualusers
+        set role [oceanbasecommon::loader_role $myposition $totalvirtualusers]
     }
-    set sup_rows [ expr {$scale_fact * 10000} ]
-    set max_threads 1024
-    set sf_mult 1
-    set cust_mult 15
-    set part_mult 20
-    set ord_mult 150
-    if { $num_vu > $max_threads } { set num_vu $max_threads }
-    if { $num_vu > 1 && [ chk_thread ] eq "TRUE" } {
-        set threaded "MULTI-THREADED"
-        set rema [ lassign [ findvuhposition ] myposition totalvirtualusers ]
-        switch $myposition {
-            1 {
-                puts "Monitor Thread"
-                if { $threaded eq "MULTI-THREADED" } {
-                    tsv::lappend common thrdlst monitor
-                    for { set th 1 } { $th <= $totalvirtualusers } { incr th } {
-                        tsv::lappend common thrdlst idle
-                    }
-                    tsv::set application load "WAIT"
-                }
-            }
-            default {
-                puts "Worker Thread"
-                if { [ expr $myposition - 1 ] > $max_threads } { puts "No Data to Create"; return }
-            }
-        }
-    } else {
-        set threaded "SINGLE-THREADED"
-        set num_vu 1
-    }
-    if { $threaded eq "SINGLE-THREADED" ||  $threaded eq "MULTI-THREADED" && $myposition eq 1 } {
-        try {
-        puts "CREATING [ string toupper $db ] SCHEMA"
-        set ob_handler [ oceanbasecommon::connect $host $port $ssl_options $user $password]
-        oceanbasecommon::create_database $ob_handler $db
-        CreateTables $ob_handler $db $optimized $partition_count
-        if { $threaded eq "MULTI-THREADED" } {
-            tsv::set application load "READY"
-            puts "Loading REGION..."
-            mk_region $ob_handler
-            puts "Loading REGION COMPLETE"
-            puts "Loading NATION..."
-            mk_nation $ob_handler
-            puts "Loading NATION COMPLETE"
-            if {[loader_monitor $totalvirtualusers 10000] eq "ABORT"} { return }
-        } else {
-            puts "Loading REGION..."
-            mk_region $ob_handler
-            puts "Loading REGION COMPLETE"
-            puts "Loading NATION..."
-            mk_nation $ob_handler
-            puts "Loading NATION COMPLETE"
-        }
-
-        } on error {message options} {
-            if { $threaded eq "MULTI-THREADED" } {
-                tsv::set application load "ERROR"
-            }
-            return -options $options $message
-        }
-}
-    if { $threaded eq "SINGLE-THREADED" ||  $threaded eq "MULTI-THREADED" && $myposition != 1 } {
-        try {
-        if { $threaded eq "MULTI-THREADED" } {
+    try {
+        if {$role eq "worker"} {
             puts "Waiting for Monitor Thread..."
-            if {[loader_wait_ready 48 5000] eq "ABORT"} { return }
-            set ob_handler [ oceanbasecommon::connect $host $port $ssl_options $user $password]
-            obmysqluse $ob_handler $db
+            if {[loader_wait_ready] eq "ABORT"} {return}
+            set ob_handler [oceanbasecommon::connect $host $port $ssl_options $user $password $db]
             obmysqlexec $ob_handler "SET FOREIGN_KEY_CHECKS = 0"
-            if { [ expr $myposition - 1 ] > $max_threads } { puts "No Data to Create"; return }
-            if { [ expr $num_vu + 1 ] > $max_threads } { set num_vu $max_threads }
-            set sf_chunk [ split [ start_end $sup_rows $myposition $sf_mult $num_vu ] ":" ]
-            set cust_chunk [ split [ start_end $sup_rows $myposition $cust_mult $num_vu ] ":" ]
-            set part_chunk [ split [ start_end $sup_rows $myposition $part_mult $num_vu ] ":" ]
-            set ord_chunk [ split [ start_end $sup_rows $myposition $ord_mult $num_vu ] ":" ]
             loader_set_state $myposition active
         } else {
-            set sf_chunk "1 $sup_rows"
-            set cust_chunk "1 [ expr {$sup_rows * $cust_mult} ]"
-            set part_chunk "1 [ expr {$sup_rows * $part_mult} ]"
-            set ord_chunk "1 [ expr {$sup_rows * $ord_mult} ]"
+            puts "CREATING [string toupper $db] SCHEMA"
+            set ob_handler [oceanbasecommon::connect $host $port $ssl_options $user $password]
+            oceanbasecommon::create_database $ob_handler $db
+            CreateTables $ob_handler $db $optimized $partition_count
+            if {$role eq "monitor"} {tsv::set application load "READY"}
+            puts "Loading REGION..."
+            mk_region $ob_handler
+            puts "Loading REGION COMPLETE"
+            puts "Loading NATION..."
+            mk_nation $ob_handler
+            puts "Loading NATION COMPLETE"
         }
-        puts "Start:[ clock format [ clock seconds ] ]"
-        puts "Loading SUPPLIER..."
-        mk_supp $ob_handler [ lindex $sf_chunk 0 ] [ lindex $sf_chunk 1 ]
-        puts "Loading CUSTOMER..."
-        mk_cust $ob_handler [ lindex $cust_chunk 0 ] [ lindex $cust_chunk 1 ]
-        puts "Loading PART and PARTSUPP..."
-        mk_part $ob_handler [ lindex $part_chunk 0 ] [ lindex $part_chunk 1 ] $scale_fact
-        puts "Loading ORDERS and LINEITEM..."
-        mk_order $ob_handler [ lindex $ord_chunk 0 ] [ lindex $ord_chunk 1 ] [ expr {$upd_num % 10000} ] $scale_fact
-        puts "Loading TPCH TABLES COMPLETE"
-        puts "End:[ clock format [ clock seconds ] ]"
-        if { $threaded eq "MULTI-THREADED" } {
-            loader_set_state $myposition done
-        }
-
-        } on error {message options} {
-            if { $threaded eq "MULTI-THREADED" } {
-                loader_set_state $myposition error
+        if {$role eq "monitor"} {
+            if {[loader_monitor $totalvirtualusers 10000] eq "ABORT"} {return}
+        } else {
+            puts "Start:[clock format [clock seconds]]"
+            foreach {table multiplier} {supplier 1 customer 15 part 20 orders 150} {
+                if {$role eq "worker"} {
+                    set chunk($table) [split [start_end $sup_rows $myposition $multiplier $num_vu] :]
+                } else {
+                    set chunk($table) [list 1 [expr {$sup_rows * $multiplier}]]
+                }
             }
-            return -options $options $message
+            puts "Loading SUPPLIER..."
+            mk_supp $ob_handler {*}$chunk(supplier)
+            puts "Loading CUSTOMER..."
+            mk_cust $ob_handler {*}$chunk(customer)
+            puts "Loading PART and PARTSUPP..."
+            mk_part $ob_handler {*}$chunk(part) $scale_fact
+            puts "Loading ORDERS and LINEITEM..."
+            mk_order $ob_handler {*}$chunk(orders) $scale_fact
+            puts "Loading TPCH TABLES COMPLETE"
+            puts "End:[clock format [clock seconds]]"
+            if {$role eq "worker"} {
+                loader_set_state $myposition done
+                return
+            }
         }
-}
-    if { $threaded eq "SINGLE-THREADED" || $threaded eq "MULTI-THREADED" && $myposition eq 1 } {
         GatherStatistics $ob_handler
-        puts "[ string toupper $db ] SCHEMA COMPLETE"
-        obmysqlclose $ob_handler
-        return
+        puts "[string toupper $db] SCHEMA COMPLETE"
+    } on error {message options} {
+        if {$role eq "monitor"} {tsv::set application load "ERROR"}
+        if {$role eq "worker"} {loader_set_state $myposition error}
+        return -options $options $message
+    } finally {
+        if {[info exists ob_handler]} {obmysqlclose $ob_handler}
     }
 }
 }
@@ -558,15 +384,118 @@ proc do_tpch { host port ssl_options scale_fact user password db optimized parti
         $ob_tpch_optimized_schema $ob_tpch_partition_count $ob_num_tpch_threads]
 }
 
-proc loadobtpch {} {
-    global _ED configoceanbase dbdict
+# Both the initial load and RF1 generate ORDERS and LINEITEM. Only the
+# initial load batches inserts. RF1 preserves the per-order trickle delay.
+proc ob_tpch_order_script {} {
+    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
+proc mk_order {ob_handler start_rows end_rows scale_factor {upd_num 0} {trickle_refresh 0} {verbose false}} {
+    set refresh [expr {$upd_num > 0}]
+    set sequence [expr {$refresh ? 1 + $upd_num / 100 : 0}]
+    set delta 1
+    set L_PKEY_MAX [expr {200000 * $scale_factor}]
+    set O_CKEY_MAX [expr {150000 * $scale_factor}]
+    set O_ODATE_MAX [expr {92001 + 2557 - (121 + 30) - 1}]
+    set line_sql {INSERT INTO LINEITEM (`L_SHIPDATE`, `L_ORDERKEY`, `L_DISCOUNT`, `L_EXTENDEDPRICE`, `L_SUPPKEY`, `L_QUANTITY`, `L_RETURNFLAG`, `L_PARTKEY`, `L_LINESTATUS`, `L_TAX`, `L_COMMITDATE`, `L_RECEIPTDATE`, `L_SHIPMODE`, `L_LINENUMBER`, `L_SHIPINSTRUCT`, `L_COMMENT`) VALUES}
+    set order_sql {INSERT INTO ORDERS (`O_ORDERDATE`, `O_ORDERKEY`, `O_CUSTKEY`, `O_ORDERPRIORITY`, `O_SHIPPRIORITY`, `O_CLERK`, `O_ORDERSTATUS`, `O_TOTALPRICE`, `O_COMMENT`) VALUES}
+    for {set d 1} {$d <= 2557} {incr d} {
+        set ascdate($d) [mk_time $d]
+    }
+    for {set i $start_rows} {$i <= $end_rows} {incr i} {
+        if {$refresh} {after $trickle_refresh}
+        set okey [mk_sparse $i $sequence]
+        set custkey [RandomNumber 1 $O_CKEY_MAX]
+        while {$custkey % 3 == 0} {
+            set custkey [expr {min($custkey + $delta, $O_CKEY_MAX)}]
+            set delta [expr {-$delta}]
+        }
+        set tmp_date [RandomNumber 92002 $O_ODATE_MAX]
+        set date $ascdate([expr {$tmp_date - 92001}])
+        if {$refresh} {
+            set opriority [pick_str_2 [get_dists o_oprio] o_oprio]
+        } else {
+            set opriority [pick_str_1 o_oprio]
+        }
+        set clerk [format "Clerk#%1.9d" [RandomNumber 1 [expr {$scale_factor * 1000}]]]
+        set comment [expr {$refresh ? [TEXT_2 49] : [TEXT_1 49]}]
+        set totalprice 0
+        set shipped 0
+        set lcnt [RandomNumber 1 7]
+        for {set l 1} {$l <= $lcnt} {incr l} {
+            set lquantity [RandomNumber 1 50]
+            set ldiscount [format %1.2f [expr {[RandomNumber 0 10] / 100.0}]]
+            set ltax [format %1.2f [expr {[RandomNumber 0 8] / 100.0}]]
+            if {$refresh} {
+                set linstruct [pick_str_2 [get_dists instruct] instruct]
+                set lsmode [pick_str_2 [get_dists smode] smode]
+                set lcomment [TEXT_2 27]
+            } else {
+                set linstruct [pick_str_1 instruct]
+                set lsmode [pick_str_1 smode]
+                set lcomment [TEXT_1 27]
+            }
+            set lpartkey [ RandomNumber 1 $L_PKEY_MAX ]
+            set rprice [ rpb_routine $lpartkey ]
+            set supp_num [ RandomNumber 0 3 ]
+            set lsuppkey [ PART_SUPP_BRIDGE $lpartkey $supp_num $scale_factor ]
+            set leprice [format %4.2f [ expr {$rprice * $lquantity} ]]
+            foreach price { ldiscount ltax leprice } intprice { ldiscountint ltaxint lepriceint } { set $intprice [ expr { int(round([ set $price ] * 100)) } ]}
+            set totalprice [ expr {$totalprice + (($lepriceint * (100 - $ldiscountint)) / 100) * (100 + $ltaxint) / 100} ]
+            set s_date [expr {$tmp_date + [RandomNumber 1 121]}]
+            set c_date [expr {$tmp_date + [RandomNumber 30 90]}]
+            set r_date [expr {$s_date + [RandomNumber 1 30]}]
+            set lsdate $ascdate([ expr {$s_date - 92001} ])
+            set lcdate $ascdate([ expr {$c_date - 92001} ])
+            set lrdate $ascdate([ expr {$r_date - 92001} ])
+            if {[julian $r_date] <= 95168} {
+                set lrflag [expr {$refresh ? [pick_str_2 [get_dists rflag] rflag] : [pick_str_1 rflag]}]
+            } else {
+                set lrflag "N"
+            }
+            if {[julian $s_date] <= 95168} {
+                incr shipped
+                set lstatus "F"
+            } else {
+                set lstatus "O"
+            }
+            set line "(str_to_date('$lsdate','%Y-%b-%d'),'$okey','$ldiscount','$leprice','$lsuppkey','$lquantity','$lrflag','$lpartkey','$lstatus','$ltax',str_to_date('$lcdate','%Y-%b-%d'),str_to_date('$lrdate','%Y-%b-%d'),'$lsmode','$l','$linstruct','$lcomment')"
+            if {$refresh} {
+                obmysql::exec $ob_handler "$line_sql $line"
+            } else {
+                lappend lines $line
+            }
+        }
+        set totalprice [expr {$totalprice / 100.0}]
+        set orderstatus [expr {$shipped == $lcnt ? "F" : ($shipped ? "P" : "O")}]
+        set order "(str_to_date('$date','%Y-%b-%d'),'$okey','$custkey','$opriority','0','$clerk','$orderstatus','$totalprice','$comment')"
+        if {$refresh} {
+            if {$verbose} {puts "Refresh Insert Orderkey $okey..."}
+            obmysql::exec $ob_handler "$order_sql $order"
+        } else {
+            lappend orders $order
+        }
+        if {$i % 1000 == 0 || $i == $end_rows} {
+            if {!$refresh} {
+                obmysql::exec $ob_handler "$line_sql [join $lines ,]"
+                obmysql::exec $ob_handler "$order_sql [join $orders ,]"
+                unset lines orders
+            }
+            obmysql::commit $ob_handler
+        }
+        if {!$refresh && $i % 10000 == 0} {puts "Loading ORDERS/LINEITEM...$i"}
+    }
+    if {!$refresh} {puts "ORDERS and LINEITEM Done Rows $start_rows..$end_rows"}
+}
+}
+}
+
+proc ob_tpch_driver_header {cloud} {
+    global _ED configoceanbase
     setlocaltpchvars [oceanbaseconfig::workload $configoceanbase tpch]
     ed_edit_clear
     .ed_mainFrame.notebook select .ed_mainFrame.mainwin
-    set _ED(packagekeyname) "OceanBase TPROC-H"
+    set _ED(packagekeyname) [expr {$cloud ? "OceanBase Cloud Analytic Queries" : "OceanBase TPROC-H"}]
     .ed_mainFrame.mainwin.textFrame.left.text fastinsert end "#!/usr/local/bin/tclsh9.0
 #OPTIONS
-set library [dict get $dbdict oceanbase library]
 [list set host $ob_host]
 set port $ob_port
 [list set ssl_options $ob_ssl_options]
@@ -576,154 +505,55 @@ set port $ob_port
 set query_timeout $ob_query_timeout
 set RAISEERROR $ob_raise_query_error
 set VERBOSE $ob_verbose
-set total_querysets $ob_total_querysets
+"
+    if {!$cloud} {
+        .ed_mainFrame.mainwin.textFrame.left.text fastinsert end "set total_querysets $ob_total_querysets
 set scale_factor $ob_scale_fact
 set refresh_on $ob_refresh_on
 set update_sets $ob_update_sets
 set trickle_refresh $ob_trickle_refresh
 set REFRESH_VERBOSE $ob_refresh_verbose
-#OPTIONS
 "
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {#LOAD LIBRARIES AND MODULES
+    }
+    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {#OPTIONS
+#LOAD LIBRARIES AND MODULES
 package require oceanbasecommon
 oceanbasecommon::load_client
 oceanbasecommon::configure $query_timeout
 if [catch {package require tpchcommon} ] { error "Failed to load tpch common functions" } else { namespace import tpchcommon::* }
-
-proc mk_order_ref { ob_handler upd_num scale_factor trickle_refresh REFRESH_VERBOSE } {
-    #2.27.2 Refresh Function Definition
-    #LOOP (SF * 1500) TIMES
-    #INSERT a new row into the ORDERS table
-    #LOOP RANDOM(1, 7) TIMES
-    #INSERT a new row into the LINEITEM table
-    #END LOOP
-    #END LOOP
-    obmysqlexec $ob_handler "SET FOREIGN_KEY_CHECKS = 0"
-    set refresh 100
-    set delta 1
-    set L_PKEY_MAX   [ expr {200000 * $scale_factor} ]
-    set O_CKEY_MAX [ expr {150000 * $scale_factor} ]
-    set O_ODATE_MAX [ expr {(92001 + 2557 - (121 + 30) - 1)} ]
-    set sfrows [ expr {$scale_factor * 1500} ]
-    set startindex [ expr {(($upd_num * $sfrows) - $sfrows) + 1 } ]
-    set endindex [ expr {$upd_num * $sfrows} ]
-    for { set i $startindex } { $i <= $endindex } { incr i } {
-        after $trickle_refresh
-        if { $upd_num == 0 } {
-            set okey [ mk_sparse $i $upd_num ]
-        } else {
-            set okey [ mk_sparse $i [ expr {1 + $upd_num / (10000 / $refresh)} ] ]
-        }
-        set custkey [ RandomNumber 1 $O_CKEY_MAX ]
-        while { $custkey % 3 == 0 } {
-            set custkey [ expr {$custkey + $delta} ]
-            if { $custkey < $O_CKEY_MAX } { set min $custkey } else { set min $O_CKEY_MAX }
-            set custkey $min
-            set delta [ expr {$delta * -1} ]
-        }
-        if { ![ array exists ascdate ] } {
-            for { set d 1 } { $d <= 2557 } {incr d} {
-                set ascdate($d) [ mk_time $d ]
-            }
-        }
-        set tmp_date [ RandomNumber 92002 $O_ODATE_MAX ]
-        set date $ascdate([ expr {$tmp_date - 92001} ])
-        set opriority [ pick_str_2 [ get_dists o_oprio ] o_oprio ]
-        set clk_num [ RandomNumber 1 [ expr {$scale_factor * 1000} ] ]
-        set clerk [ concat Clerk#[format %1.9d $clk_num]]
-        set comment [ TEXT_2 49 ]
-        set spriority 0
-        set totalprice 0
-        set orderstatus "O"
-        set ocnt 0
-        set lcnt [ RandomNumber 1 7 ]
-        if { $ocnt > 0} { set orderstatus "P" }
-        if { $ocnt == $lcnt } { set orderstatus "F" }
-        #Lineitem Loop
-        for { set l 0 } { $l < $lcnt } {incr l} {
-            set lokey $okey
-            set llcnt [ expr {$l + 1} ]
-            set lquantity [ RandomNumber 1 50 ]
-            set ldiscount [format %1.2f [ expr [ RandomNumber 0 10 ] / 100.00 ]]
-            set ltax [format %1.2f [ expr [ RandomNumber 0 8 ] / 100.00 ]]
-            set linstruct [ pick_str_2 [ get_dists instruct ] instruct ]
-            set lsmode [ pick_str_2 [ get_dists smode ] smode ]
-            set lcomment [ TEXT_2 27 ]
-            set lpartkey [ RandomNumber 1 $L_PKEY_MAX ]
-            set rprice [ rpb_routine $lpartkey ]
-            set supp_num [ RandomNumber 0 3 ]
-            set lsuppkey [ PART_SUPP_BRIDGE $lpartkey $supp_num $scale_factor ]
-            set leprice [format %4.2f [ expr {$rprice * $lquantity} ]]
-            foreach price { ldiscount ltax leprice } intprice { ldiscountint ltaxint lepriceint } { set $intprice [ expr { int(round([ set $price ] * 100)) } ]}
-            set totalprice [ expr {$totalprice + (($lepriceint * (100 - $ldiscountint)) / 100) * (100 + $ltaxint) / 100} ]
-            set s_date [ RandomNumber 1 121 ]
-            set s_date [ expr {$s_date + $tmp_date} ]
-            set c_date [ RandomNumber 30 90 ]
-            set c_date [ expr {$c_date + $tmp_date} ]
-            set r_date [ RandomNumber 1 30 ]
-            set r_date [ expr {$r_date + $s_date} ]
-            set lsdate $ascdate([ expr {$s_date - 92001} ])
-            set lcdate $ascdate([ expr {$c_date - 92001} ])
-            set lrdate $ascdate([ expr {$r_date - 92001} ])
-            if { [ julian $r_date ] <= 95168 } {
-                set lrflag [ pick_str_2 [ get_dists rflag ] rflag ]
-            } else { set lrflag "N" }
-            if { [ julian $s_date ] <= 95168 } {
-                incr ocnt
-                set lstatus "F"
-            } else { set lstatus "O" }
-            obmysql::exec $ob_handler "INSERT INTO LINEITEM (`L_SHIPDATE`, `L_ORDERKEY`, `L_DISCOUNT`, `L_EXTENDEDPRICE`, `L_SUPPKEY`, `L_QUANTITY`, `L_RETURNFLAG`, `L_PARTKEY`, `L_LINESTATUS`, `L_TAX`, `L_COMMITDATE`, `L_RECEIPTDATE`, `L_SHIPMODE`, `L_LINENUMBER`, `L_SHIPINSTRUCT`, `L_COMMENT`) VALUES (str_to_date('$lsdate','%Y-%b-%d'),'$lokey', '$ldiscount', '$leprice', '$lsuppkey', '$lquantity', '$lrflag', '$lpartkey', '$lstatus', '$ltax', str_to_date('$lcdate','%Y-%b-%d'), str_to_date('$lrdate','%Y-%b-%d'), '$lsmode', '$llcnt', '$linstruct', '$lcomment')"
-        }
-	set totalprice [ expr double($totalprice) / 100 ]
-        if { $REFRESH_VERBOSE } {
-            puts "Refresh Insert Orderkey $okey..."
-        }
-        obmysql::exec $ob_handler "INSERT INTO ORDERS (`O_ORDERDATE`, `O_ORDERKEY`, `O_CUSTKEY`, `O_ORDERPRIORITY`, `O_SHIPPRIORITY`, `O_CLERK`, `O_ORDERSTATUS`, `O_TOTALPRICE`, `O_COMMENT`) VALUES (str_to_date('$date','%Y-%b-%d'), '$okey', '$custkey', '$opriority', '$spriority', '$clerk', '$orderstatus', '$totalprice', '$comment')"
-        if { ![ expr {$i % 1000} ] } {
-            obmysql::commit $ob_handler
-        }
-    }
-    obmysql::commit $ob_handler
+}
 }
 
-proc del_order_ref { ob_handler upd_num scale_factor trickle_refresh REFRESH_VERBOSE } {
-    #2.28.2 Refresh Function Definition
-    #LOOP (SF * 1500) TIMES
-    #DELETE FROM ORDERS WHERE O_ORDERKEY = [value]
-    #DELETE FROM LINEITEM WHERE L_ORDERKEY = [value]
-    #END LOOP
-    set refresh 100
-    set sfrows [ expr {$scale_factor * 1500} ]
-    set startindex [ expr {(($upd_num * $sfrows) - $sfrows) + 1 } ]
-    set endindex [ expr {$upd_num * $sfrows} ]
-    for { set i $startindex } { $i <= $endindex } { incr i } {
+proc loadobtpch {} {
+    ob_tpch_driver_header false
+    ob_tpch_order_script
+    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
+proc del_order_ref {ob_handler start_rows end_rows upd_num trickle_refresh REFRESH_VERBOSE} {
+    set sequence [expr {$upd_num / 100}]
+    for {set i $start_rows} {$i <= $end_rows} {incr i} {
         after $trickle_refresh
-        if { $upd_num == 0 } {
-            set okey [ mk_sparse $i $upd_num ]
-        } else {
-            set okey [ mk_sparse $i [ expr {$upd_num / (10000 / $refresh)} ] ]
-        }
+        set okey [mk_sparse $i $sequence]
         obmysql::exec $ob_handler "DELETE FROM LINEITEM WHERE L_ORDERKEY = $okey"
         obmysql::exec $ob_handler "DELETE FROM ORDERS WHERE O_ORDERKEY = $okey"
         if { $REFRESH_VERBOSE } {
             puts "Refresh Delete Orderkey $okey..."
         }
-        if { ![ expr {$i % 1000} ] } {
-            obmysql::commit $ob_handler
-        }
+        if {$i % 1000 == 0 || $i == $end_rows} {obmysql::commit $ob_handler}
     }
-    obmysql::commit $ob_handler
 }
 
 proc do_refresh { host port ssl_options user password db scale_factor update_sets trickle_refresh REFRESH_VERBOSE RF_SET} {
     set ob_handler [ oceanbasecommon::connect $host $port $ssl_options $user $password $db]
-    set upd_num 1
-    for { set set_counter 1 } {$set_counter <= $update_sets } {incr set_counter} {
-        if {  [ tsv::get application abort ]  } { break }
+    set sfrows [expr {$scale_factor * 1500}]
+    for {set upd_num 1} {$upd_num <= $update_sets} {incr upd_num} {
+        if {[tsv::get application abort]} {break}
+        set end_rows [expr {$upd_num * $sfrows}]
+        set start_rows [expr {$end_rows - $sfrows + 1}]
         if { $RF_SET eq "RF1" || $RF_SET eq "BOTH" } {
             puts "New Sales refresh"
             set r0 [clock clicks -millisec]
-            mk_order_ref $ob_handler $upd_num $scale_factor $trickle_refresh $REFRESH_VERBOSE
+            obmysqlexec $ob_handler "SET FOREIGN_KEY_CHECKS = 0"
+            mk_order $ob_handler $start_rows $end_rows $scale_factor $upd_num $trickle_refresh $REFRESH_VERBOSE
             set r1 [clock clicks -millisec]
             set rvalnew [expr {double($r1-$r0)/1000}]
             puts "New Sales refresh complete in $rvalnew seconds"
@@ -731,16 +561,15 @@ proc do_refresh { host port ssl_options user password db scale_factor update_set
         if { $RF_SET eq "RF2" || $RF_SET eq "BOTH" } {
             puts "Old Sales refresh"
             set r3 [clock clicks -millisec]
-            del_order_ref $ob_handler $upd_num $scale_factor $trickle_refresh $REFRESH_VERBOSE
+            del_order_ref $ob_handler $start_rows $end_rows $upd_num $trickle_refresh $REFRESH_VERBOSE
             set r4 [clock clicks -millisec]
             set rvalold [expr {double($r4-$r3)/1000}]
             puts "Old Sales refresh complete in $rvalold seconds"
         }
         if { $RF_SET eq "BOTH" } {
             set rvaltot [expr {double($r4-$r0)/1000}]
-            puts "Completed update set(s) $set_counter in $rvaltot seconds"
+            puts "Completed update set(s) $upd_num in $rvaltot seconds"
         }
-        incr upd_num
     }
     puts "Completed $update_sets update set(s)"
     obmysqlclose $ob_handler
@@ -782,6 +611,15 @@ proc get_query { query_no myposition } {
     return $sql($query_no)
 }
 
+proc query_month {max_month} {
+    set offset [RandomNumber 1 $max_month]
+    return [format "%04d-%02d-01" [expr {1993 + $offset / 12}] [expr {$offset % 12 + 1}]]
+}
+
+proc query_brand {} {
+    return "Brand#[RandomNumber 1 5][RandomNumber 1 5]"
+}
+
 proc sub_query { query_no scale_factor myposition } {
     set P_SIZE_MIN 1
     set P_SIZE_MAX 50
@@ -801,17 +639,10 @@ proc sub_query { query_no scale_factor myposition } {
         3 {
             set qc [ pick_str_2 [ get_dists msegmnt ] msegmnt ]
             regsub -all {:1} $q2sub $qc q2sub
-            set tmp_date [RandomNumber 1 31]
-            if { [ string length $tmp_date ] eq 1 } {set tmp_date [ concat 0$tmp_date ]  }
-            regsub -all {:2} $q2sub [concat 1995-03-$tmp_date] q2sub
+            regsub -all {:2} $q2sub [format "1995-03-%02d" [RandomNumber 1 31]] q2sub
         }
         4 {
-            set tmp_date [RandomNumber 1 58]
-            set yr [ expr 93 + $tmp_date/12 ]
-            set mon [ expr $tmp_date % 12 + 1 ]
-            if { [ string length $mon ] eq 1 } {set mon [ concat 0$mon ] }
-            set tmp_date [ concat 19$yr-$mon-01 ]
-            regsub -all {:1} $q2sub $tmp_date q2sub
+            regsub -all {:1} $q2sub [query_month 58] q2sub
         }
         5 {
             set qc [ pick_str_2 [ get_dists regions ] regions ]
@@ -854,12 +685,7 @@ proc sub_query { query_no scale_factor myposition } {
             regsub -all {:1} $q2sub $qc q2sub
         }
         10 {
-            set tmp_date [RandomNumber 1 24]
-            set yr [ expr 93 + $tmp_date/12 ]
-            set mon [ expr $tmp_date % 12 + 1 ]
-            if { [ string length $mon ] eq 1 } {set mon [ concat 0$mon ] }
-            set tmp_date [ concat 19$yr-$mon-01 ]
-            regsub -all {:1} $q2sub $tmp_date q2sub
+            regsub -all {:1} $q2sub [query_month 24] q2sub
         }
         11 {
             set qc [ pick_str_2 [ get_dists nations2 ] nations2 ]
@@ -883,25 +709,13 @@ proc sub_query { query_no scale_factor myposition } {
             regsub -all {:2} $q2sub $qc q2sub
         }
         14 {
-            set tmp_date [RandomNumber 1 60]
-            set yr [ expr 93 + $tmp_date/12 ]
-            set mon [ expr $tmp_date % 12 + 1 ]
-            if { [ string length $mon ] eq 1 } {set mon [ concat 0$mon ] }
-            set tmp_date [ concat 19$yr-$mon-01 ]
-            regsub -all {:1} $q2sub $tmp_date q2sub
+            regsub -all {:1} $q2sub [query_month 60] q2sub
         }
         15 {
-            set tmp_date [RandomNumber 1 58]
-            set yr [ expr 93 + $tmp_date/12 ]
-            set mon [ expr $tmp_date % 12 + 1 ]
-            if { [ string length $mon ] eq 1 } {set mon [ concat 0$mon ] }
-            set tmp_date [ concat 19$yr-$mon-01 ]
-            regsub -all {:1} $q2sub $tmp_date q2sub
+            regsub -all {:1} $q2sub [query_month 58] q2sub
         }
         16 {
-            set tmp1 [RandomNumber 1 5]
-            set tmp2 [RandomNumber 1 5]
-            regsub {:1} $q2sub [ concat Brand\#$tmp1$tmp2 ] q2sub
+            regsub {:1} $q2sub [query_brand] q2sub
             set p_type [ split [ pick_str_2 [ get_dists p_types ] p_types ] ]
             set qc [ concat [ lindex $p_type 0 ] [ lindex $p_type 1 ] ]
             regsub -all {:2} $q2sub $qc q2sub
@@ -912,14 +726,11 @@ proc sub_query { query_no scale_factor myposition } {
                     set tmp3 [RandomNumber 1 50]
                 }
                 lappend permute $tmp3
-                set qc $tmp3
-                regsub -all ":$i" $q2sub $qc q2sub
+                regsub -all ":$i" $q2sub $tmp3 q2sub
             }
         }
         17 {
-            set tmp1 [RandomNumber 1 5]
-            set tmp2 [RandomNumber 1 5]
-            regsub {:1} $q2sub [ concat Brand\#$tmp1$tmp2 ] q2sub
+            regsub {:1} $q2sub [query_brand] q2sub
             set qc [ pick_str_2 [ get_dists p_cntr ] p_cntr ]
             regsub -all {:2} $q2sub $qc q2sub
         }
@@ -927,15 +738,9 @@ proc sub_query { query_no scale_factor myposition } {
             regsub -all {:1} $q2sub [RandomNumber 312 315] q2sub
         }
         19 {
-            set tmp1 [RandomNumber 1 5]
-            set tmp2 [RandomNumber 1 5]
-            regsub {:1} $q2sub [ concat Brand\#$tmp1$tmp2 ] q2sub
-            set tmp1 [RandomNumber 1 5]
-            set tmp2 [RandomNumber 1 5]
-            regsub {:2} $q2sub [ concat Brand\#$tmp1$tmp2 ] q2sub
-            set tmp1 [RandomNumber 1 5]
-            set tmp2 [RandomNumber 1 5]
-            regsub {:3} $q2sub [ concat Brand\#$tmp1$tmp2 ] q2sub
+            regsub {:1} $q2sub [query_brand] q2sub
+            regsub {:2} $q2sub [query_brand] q2sub
+            regsub {:3} $q2sub [query_brand] q2sub
             regsub -all {:4} $q2sub [RandomNumber 1 10] q2sub
             regsub -all {:5} $q2sub [RandomNumber 10 20] q2sub
             regsub -all {:6} $q2sub [RandomNumber 20 30] q2sub
@@ -960,8 +765,7 @@ proc sub_query { query_no scale_factor myposition } {
                     set tmp3 [RandomNumber 10 34]
                 }
                 lappend permute $tmp3
-                set qc $tmp3
-                regsub -all ":$i" $q2sub $qc q2sub
+                regsub -all ":$i" $q2sub $tmp3 q2sub
             }
         }
     }
@@ -1019,7 +823,7 @@ proc do_tpch { host port ssl_options user password db scale_factor RAISEERROR VE
 }
 #########################
 #RUN TPC-H
-set rema [ lassign [ findvuhposition ] myposition totalvirtualusers ]
+lassign [findvuhposition] myposition totalvirtualusers
 set power_test "false"
 if { $totalvirtualusers eq 1 } {
     #Power Test
@@ -1050,31 +854,8 @@ if { $refresh_on } {
 }
 
 proc loadobcloud {} {
-    global _ED configoceanbase dbdict
-    setlocaltpchvars [oceanbaseconfig::workload $configoceanbase tpch]
-    ed_edit_clear
-    .ed_mainFrame.notebook select .ed_mainFrame.mainwin
-    set _ED(packagekeyname) "OceanBase Cloud Analytic Queries"
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end "#!/usr/local/bin/tclsh9.0
-#OPTIONS
-set library [dict get $dbdict oceanbase library]
-[list set host $ob_host]
-set port $ob_port
-[list set ssl_options $ob_ssl_options]
-[list set user $ob_tpch_user]
-[list set password $ob_tpch_pass]
-[list set db $ob_tpch_dbase]
-set query_timeout $ob_query_timeout
-set RAISEERROR $ob_raise_query_error
-set VERBOSE $ob_verbose
-#OPTIONS
-"
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {#LOAD LIBRARIES AND MODULES
-package require oceanbasecommon
-oceanbasecommon::load_client
-oceanbasecommon::configure $query_timeout
-if [catch {package require tpchcommon} ] { error "Failed to load tpch common functions" } else { namespace import tpchcommon::* }
-
+    ob_tpch_driver_header true
+    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
 proc set_query { } {
     global sql
     set sql(1) "SELECT * FROM ( SELECT p_brand , SUM(l_extendedprice * ( 1 - l_discount)) AS revenue FROM LINEITEM , PART WHERE l_partkey = p_partkey AND l_shipdate >= date '1997-01-01' AND l_shipdate < date '1997-01-01'  + interval '1' year GROUP BY p_brand ORDER BY revenue DESC) AS SUBQ LIMIT 10"
@@ -1108,8 +889,7 @@ proc do_cloud { host port ssl_options user password db RAISEERROR VERBOSE} {
     set start [ clock seconds ]
     for { set q 1 } { $q <= 13 } { incr q } {
         if {  [ tsv::get application abort ]  } { break }
-        unset -nocomplain query
-        set query [ get_query $q ]
+        set query [get_query $q]
         puts "Executing Query ($q of 13)"
         if {$VERBOSE} { puts $query }
         lassign [oceanbasecommon::timed_query $ob_handler $query $RAISEERROR] value oput
@@ -1132,85 +912,29 @@ do_cloud $host $port $ssl_options $user $password $db $RAISEERROR $VERBOSE}
 }
 
 proc delete_obtpch {} {
-    global maxvuser suppo ntimes threadscreated _ED configoceanbase
+    global configoceanbase
     setlocaltpchvars [oceanbaseconfig::workload $configoceanbase tpch]
     set message "Delete the OceanBase TPROC-H schema in database $ob_tpch_dbase\non $ob_host:$ob_port as $ob_tpch_user?"
     if {[tk_messageBox -title "Delete Schema" -icon question -type yesno -message $message] ne "yes"} {return}
-    set maxvuser 1
-    set suppo 1
-    set ntimes 1
-    ed_edit_clear
-    set _ED(packagekeyname) "OceanBase TPROC-H deletion"
-    if {[catch {load_virtual} message]} {
-        puts "Failed to create threads for schema deletion: $message"
-        return
-    }
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end "#!/usr/local/bin/tclsh9.0
-#LOAD LIBRARIES AND MODULES
-package require oceanbasecommon
-oceanbasecommon::load_client
-oceanbasecommon::configure $ob_query_timeout
-"
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
-if [catch {package require tpchcommon} ] { error "Failed to load tpch common functions" } else { namespace import tpchcommon::* }
-
-proc drop_schema {host port ssl_options user password dbase} {
-    set handle [oceanbasecommon::connect $host $port $ssl_options $user $password]
-    try {
-        obmysqlexec $handle "DROP DATABASE `$dbase`"
-        puts "$dbase TPROC-H Schema has been deleted successfully."
-    } finally {
-        obmysqlclose $handle
-    }
-}
-}
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end [list drop_schema $ob_host $ob_port $ob_ssl_options $ob_tpch_user $ob_tpch_pass $ob_tpch_dbase]
+    if {![obopt::start_schema TPROC-H deletion $ob_query_timeout]} {return}
+    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end [list oceanbasecommon::drop_schema TPROC-H $ob_host $ob_port $ob_ssl_options $ob_tpch_user $ob_tpch_pass $ob_tpch_dbase]
 }
 
 proc check_obtpch {} {
-    global maxvuser suppo ntimes threadscreated _ED configoceanbase
+    global configoceanbase
     setlocaltpchvars [oceanbaseconfig::workload $configoceanbase tpch]
     set message "Check the OceanBase TPROC-H schema in database $ob_tpch_dbase\non $ob_host:$ob_port as $ob_tpch_user?"
     if {[tk_messageBox -title "Check Schema" -icon question -type yesno -message $message] ne "yes"} {return}
-    set maxvuser 1
-    set suppo 1
-    set ntimes 1
-    ed_edit_clear
-    set _ED(packagekeyname) "OceanBase TPROC-H check"
-    if {[catch {load_virtual} message]} {
-        puts "Failed to create threads for schema check: $message"
-        return
-    }
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end "#!/usr/local/bin/tclsh9.0
-#LOAD LIBRARIES AND MODULES
-package require oceanbasecommon
-oceanbasecommon::load_client
-oceanbasecommon::configure $ob_query_timeout
-"
+    if {![obopt::start_schema TPROC-H check $ob_query_timeout]} {return}
     .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
-if [catch {package require tpchcommon} ] { error "Failed to load tpch common functions" } else { namespace import tpchcommon::* }
-
 proc check_tpch {host port ssl_options user password dbase scale_factor} {
     puts "Checking $dbase TPROC-H schema"
     set tables [ dict create SUPPLIER [ expr {$scale_factor * 10000} ] CUSTOMER [ expr {$scale_factor * 150000} ] LINEITEM [ expr {$scale_factor * 6000000 * 0.99} ] NATION 25 ORDERS [ expr {$scale_factor * 1500000} ] PART [ expr {$scale_factor * 200000} ] PARTSUPP [ expr {$scale_factor * 800000} ] REGION 5 ]
     set ob_handler [oceanbasecommon::connect $host $port $ssl_options $user $password $dbase]
     try {
-        puts "Check tables and indices"
-        set existing [obmysql::sel $ob_handler "SHOW TABLES" -flatlist]
-        dict for {table expected} $tables {
-            if {[lsearch -exact -nocase $existing $table] < 0} {
-                error "TPROC-H Schema check failed, missing table $table in $dbase"
-            }
-            if {![llength [obmysql::sel $ob_handler "SHOW INDEX FROM $table" -list]]} {
-                error "TPROC-H Schema check failed, no index on $table in $dbase"
-            }
-            set count [obmysql::sel $ob_handler "SELECT COUNT(*) FROM $table" -flatlist]
-            if {$count < $expected} {
-                error "TPROC-H Schema check failed, $table in $dbase has $count rows, expected at least $expected"
-            }
-            if {$table eq "SUPPLIER" && $count != $expected} {
-                error "TPROC-H Schema check failed, $dbase does not match scale factor $scale_factor"
-            }
+        set counts [oceanbasecommon::check_tables $ob_handler TPROC-H $dbase $tables]
+        if {[dict get $counts SUPPLIER] != [dict get $tables SUPPLIER]} {
+            error "TPROC-H Schema check failed, $dbase does not match scale factor $scale_factor"
         }
         puts "Check consistency"
         set checkconsistency [  obmysql::sel $ob_handler "SELECT * FROM (SELECT o_orderkey, o_totalprice - SUM(truncate(truncate(l_extendedprice * (1 - l_discount),2) * (1 + l_tax),2)) part_res FROM ORDERS, LINEITEM WHERE o_orderkey=l_orderkey GROUP BY o_orderkey, o_totalprice) temp WHERE not part_res=0" -flatlist ]

@@ -91,6 +91,19 @@ namespace eval oceanbasecommon {
         }
     }
 
+    # The first virtual user creates the schema and monitors the loaders.
+    # Worker status is indexed by virtual user position, starting at 2.
+    proc loader_role {position total} {
+        if {$position != 1} {
+            puts "Worker Thread"
+            return worker
+        }
+        puts "Monitor Thread"
+        tsv::set common thrdlst [linsert [lrepeat $total idle] 0 monitor]
+        tsv::set application load "WAIT"
+        return monitor
+    }
+
     proc create_database {handle db} {
         puts "CHECKING DATABASE $db"
         obmysqlexec $handle "CREATE DATABASE IF NOT EXISTS `$db` CHARACTER SET latin1 COLLATE latin1_swedish_ci"
@@ -99,6 +112,36 @@ namespace eval oceanbasecommon {
             error "Database $db is not empty. Specify a new or empty database."
         }
         obmysqlexec $handle "SET FOREIGN_KEY_CHECKS = 0"
+    }
+
+    proc drop_schema {workload host port ssl_options user password db} {
+        set handle [connect $host $port $ssl_options $user $password]
+        try {
+            obmysqlexec $handle "DROP DATABASE `$db`"
+            puts "$db $workload Schema has been deleted successfully."
+        } finally {
+            obmysqlclose $handle
+        }
+    }
+
+    proc check_tables {handle workload db tables} {
+        puts "Check tables and indices"
+        set existing [obmysql::sel $handle "SHOW TABLES" -flatlist]
+        dict for {table expected} $tables {
+            if {[lsearch -exact -nocase $existing $table] < 0} {
+                error "$workload Schema check failed, missing table $table in $db"
+            }
+            # The TPROC-C history primary key is optional.
+            if {$table ne "history" && ![llength [obmysql::sel $handle "SHOW INDEX FROM $table" -list]]} {
+                error "$workload Schema check failed, no index on $table in $db"
+            }
+            set count [obmysql::sel $handle "SELECT COUNT(*) FROM $table" -flatlist]
+            if {$count < $expected} {
+                error "$workload Schema check failed, $table in $db has $count rows, expected at least $expected"
+            }
+            dict set counts $table $count
+        }
+        return $counts
     }
 
     proc ssl_options {configuration} {

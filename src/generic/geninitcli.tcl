@@ -61,6 +61,7 @@ if { $genericdictdb eq "" } {
 }
 
 #Load database config from SQLite database.db
+package require oceanbaseconfig
 set dbdict [ SQLite2Dict "database" ]
 if { $dbdict eq "" } {
     #Load database config from database.xml
@@ -71,10 +72,9 @@ if { $dbdict eq "" } {
 
     #Save XML content to SQLite - database.db
     Dict2SQLite "database" $dbdict
+} else {
+    set dbdict [oceanbaseconfig::merge_registry $dbdict [::XML::To_Dict $dirname/database.xml]]
 }
-
-package require oceanbaseconfig
-set dbdict [oceanbaseconfig::merge_registry $dbdict [::XML::To_Dict $dirname/database.xml]]
 
 #Load database details in dict named configdbname
 foreach { key } [ dict keys $dbdict ] {
@@ -84,13 +84,7 @@ foreach { key } [ dict keys $dbdict ] {
         set dbconfdict [ ::XML::To_Dict $dirname/$key.xml ]
         Dict2SQLite $key $dbconfdict
     }
-    if {$key eq "oceanbase"} {
-        package require oceanbaseconfig
-        set dbconfdict [oceanbaseconfig::initialize $dbconfdict]
-    } elseif {$key eq "mysql"} {
-        set dbconfdict [oceanbaseconfig::remove_legacy_mysql_options $dbconfdict]
-    }
-    set $dictname $dbconfdict
+    set $dictname [oceanbaseconfig::initialize $key $dbconfdict]
     set prefix [ dict get $dbdict $key prefix ]
     lappend dbsrclist "$key/$prefix\opt.tcl" "$key/$prefix\oltp.tcl" "$key/$prefix\olap.tcl" "$key/$prefix\otc.tcl" "$key/$prefix\ci.tcl"
 }

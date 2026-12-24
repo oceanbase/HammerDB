@@ -1,23 +1,10 @@
 proc build_obtpcc {} {
-    global maxvuser suppo ntimes threadscreated _ED configoceanbase
+    global configoceanbase
     setlocaltpccvars [oceanbaseconfig::workload $configoceanbase tpcc]
     set message "Create a $ob_count_ware warehouse OceanBase TPROC-C schema in database $ob_dbase\non $ob_host:$ob_port as $ob_user?"
     if {[tk_messageBox -title "Create Schema" -icon question -type yesno -message $message] ne "yes"} {return}
-    set maxvuser [expr {$ob_num_vu == 1 || $ob_count_ware == 1 ? 1 : min($ob_num_vu, $ob_count_ware) + 1}]
-    set suppo 1
-    set ntimes 1
-    ed_edit_clear
-    set _ED(packagekeyname) "OceanBase TPROC-C creation"
-    if {[catch {load_virtual} message]} {
-        puts "Failed to create threads for schema creation: $message"
-        return
-    }
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end "#!/usr/local/bin/tclsh9.0
-#LOAD LIBRARIES AND MODULES
-package require oceanbasecommon
-oceanbasecommon::load_client
-oceanbasecommon::configure $ob_query_timeout
-"
+    set users [expr {$ob_num_vu == 1 || $ob_count_ware == 1 ? 1 : min($ob_num_vu, $ob_count_ware) + 1}]
+    if {![obopt::start_schema TPROC-C creation $ob_query_timeout $users]} {return}
     .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
 if [catch {package require tpcccommon} ] { error "Failed to load tpcc common functions" } else { namespace import tpcccommon::* }
 
@@ -683,10 +670,10 @@ proc gettimestamp { } {
     return $tstamp
 }
 
+# tpcccommon supplies the alphabet. Its string and address generators
+# retain two unused arguments for compatibility.
 proc Customer { ob_handler d_id w_id CUST_PER_DIST } {
-    set globArray [ list 0 1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z a b c d e f g h i j k l m n o p q r s t u v w x y z ]
     set namearr [list BAR OUGHT ABLE PRI PRES ESE ANTI CALLY ATION EING]
-    set chalen [ llength $globArray ]
     set bld_cnt 1
     set c_d_id $d_id
     set c_w_id $w_id
@@ -696,14 +683,14 @@ proc Customer { ob_handler d_id w_id CUST_PER_DIST } {
     set h_amount 10.0
     puts "Loading Customer for DID=$d_id WID=$w_id"
     for {set c_id 1} {$c_id <= $CUST_PER_DIST } {incr c_id } {
-        set c_first [ MakeAlphaString 8 16 $globArray $chalen ]
+        set c_first [ MakeAlphaString 8 16 {} {} ]
         if { $c_id <= 1000 } {
             set c_last [ Lastname [ expr {$c_id - 1} ] $namearr ]
         } else {
             set nrnd [ NURand 255 0 999 123 ]
             set c_last [ Lastname $nrnd $namearr ]
         }
-        set c_add [ MakeAddress $globArray $chalen ]
+        set c_add [ MakeAddress {} {} ]
         set c_phone [ MakeNumberString ]
         if { [RandomNumber 0 1] eq 1 } {
             set c_credit "GC"
@@ -712,9 +699,9 @@ proc Customer { ob_handler d_id w_id CUST_PER_DIST } {
         }
         set disc_ran [ RandomNumber 0 50 ]
         set c_discount [ expr {$disc_ran / 100.0} ]
-        set c_data [ MakeAlphaString 300 500 $globArray $chalen ]
+        set c_data [ MakeAlphaString 300 500 {} {} ]
         append c_val_list ('$c_id', '$c_d_id', '$c_w_id', '$c_first', '$c_middle', '$c_last', '[ lindex $c_add 0 ]', '[ lindex $c_add 1 ]', '[ lindex $c_add 2 ]', '[ lindex $c_add 3 ]', '[ lindex $c_add 4 ]', '$c_phone', str_to_date('[ gettimestamp ]','%Y%m%d%H%i%s'), '$c_credit', '$c_credit_lim', '$c_discount', '$c_balance', '$c_data', '10.0', '1', '0')
-        set h_data [ MakeAlphaString 12 24 $globArray $chalen ]
+        set h_data [ MakeAlphaString 12 24 {} {} ]
         append h_val_list ('$c_id', '$c_d_id', '$c_w_id', '$c_w_id', '$c_d_id', str_to_date([ gettimestamp ],'%Y%m%d%H%i%s'), '$h_amount', '$h_data')
         if { $bld_cnt<= 999 } {
             append c_val_list ,
@@ -735,8 +722,6 @@ proc Customer { ob_handler d_id w_id CUST_PER_DIST } {
 }
 
 proc Orders { ob_handler d_id w_id MAXITEMS ORD_PER_DIST } {
-    set globArray [ list 0 1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z a b c d e f g h i j k l m n o p q r s t u v w x y z ]
-    set chalen [ llength $globArray ]
     set bld_cnt 1
     puts "Loading Orders for D=$d_id W=$w_id"
     set o_d_id $d_id
@@ -769,7 +754,7 @@ proc Orders { ob_handler d_id w_id MAXITEMS ORD_PER_DIST } {
             set ol_supply_w_id $o_w_id
             set ol_quantity 5
             set ol_amount 0.0
-            set ol_dist_info [ MakeAlphaString 24 24 $globArray $chalen ]
+            set ol_dist_info [ MakeAlphaString 24 24 {} {} ]
             if { $o_id > 2100 } {
                 set e "ol1"
                 append ol_val_list ('$o_id', '$o_d_id', '$o_w_id', '$ol', '$ol_i_id', '$ol_supply_w_id', '$ol_quantity', '$ol_amount', '$ol_dist_info', null)
@@ -814,30 +799,33 @@ proc Orders { ob_handler d_id w_id MAXITEMS ORD_PER_DIST } {
     return
 }
 
+# ITEM and STOCK use independent samples of rows marked "original".
+proc original_items {maxitems} {
+    set ids {}
+    for {set i 0} {$i < $maxitems / 10} {incr i} {
+        dict set ids [RandomNumber 0 $maxitems] 1
+    }
+    return $ids
+}
+
+proc item_data {original} {
+    set data [MakeAlphaString 26 50 {} {}]
+    if {$original} {
+        set first [RandomNumber 0 [expr {[string length $data] - 8}]]
+        set data [string replace $data $first [expr {$first + 8}] original]
+    }
+    return $data
+}
+
 proc LoadItems { ob_handler MAXITEMS } {
-    set globArray [ list 0 1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z a b c d e f g h i j k l m n o p q r s t u v w x y z ]
-    set chalen [ llength $globArray ]
     puts "Loading Item"
-    for {set i 0} {$i < [ expr {$MAXITEMS/10} ] } {incr i } {
-        set orig($i) 0
-    }
-    for {set i 0} {$i < [ expr {$MAXITEMS/10} ] } {incr i } {
-        set pos [ RandomNumber 0 $MAXITEMS ]
-        set orig($pos) 1
-    }
+    set original [original_items $MAXITEMS]
     for {set i_id 1} {$i_id <= $MAXITEMS } {incr i_id } {
         set i_im_id [ RandomNumber 1 10000 ]
-        set i_name [ MakeAlphaString 14 24 $globArray $chalen ]
+        set i_name [ MakeAlphaString 14 24 {} {} ]
         set i_price_ran [ RandomNumber 100 10000 ]
         set i_price [ format "%4.2f" [ expr {$i_price_ran / 100.0} ] ]
-        set i_data [ MakeAlphaString 26 50 $globArray $chalen ]
-        if { [ info exists orig($i_id) ] } {
-            if { $orig($i_id) eq 1 } {
-                set first [ RandomNumber 0 [ expr {[ string length $i_data] - 8}] ]
-                set last [ expr {$first + 8} ]
-                set i_data [ string replace $i_data $first $last "original" ]
-            }
-        }
+        set i_data [item_data [dict exists $original $i_id]]
         obmysql::exec $ob_handler "insert into item (`i_id`, `i_im_id`, `i_name`, `i_price`, `i_data`) VALUES ('$i_id', '$i_im_id', '$i_name', '$i_price', '$i_data')"
         if { ![ expr {$i_id % 50000} ] } {
             puts "Loading Items - $i_id"
@@ -849,39 +837,17 @@ proc LoadItems { ob_handler MAXITEMS } {
 }
 
 proc Stock { ob_handler w_id MAXITEMS } {
-    set globArray [ list 0 1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z a b c d e f g h i j k l m n o p q r s t u v w x y z ]
-    set chalen [ llength $globArray ]
     set bld_cnt 1
     puts "Loading Stock Wid=$w_id"
-    set s_w_id $w_id
-    for {set i 0} {$i < [ expr {$MAXITEMS/10} ] } {incr i } {
-        set orig($i) 0
-    }
-    for {set i 0} {$i < [ expr {$MAXITEMS/10} ] } {incr i } {
-        set pos [ RandomNumber 0 $MAXITEMS ]
-        set orig($pos) 1
-    }
+    set original [original_items $MAXITEMS]
     for {set s_i_id 1} {$s_i_id <= $MAXITEMS } {incr s_i_id } {
         set s_quantity [ RandomNumber 10 100 ]
-        set s_dist_01 [ MakeAlphaString 24 24 $globArray $chalen ]
-        set s_dist_02 [ MakeAlphaString 24 24 $globArray $chalen ]
-        set s_dist_03 [ MakeAlphaString 24 24 $globArray $chalen ]
-        set s_dist_04 [ MakeAlphaString 24 24 $globArray $chalen ]
-        set s_dist_05 [ MakeAlphaString 24 24 $globArray $chalen ]
-        set s_dist_06 [ MakeAlphaString 24 24 $globArray $chalen ]
-        set s_dist_07 [ MakeAlphaString 24 24 $globArray $chalen ]
-        set s_dist_08 [ MakeAlphaString 24 24 $globArray $chalen ]
-        set s_dist_09 [ MakeAlphaString 24 24 $globArray $chalen ]
-        set s_dist_10 [ MakeAlphaString 24 24 $globArray $chalen ]
-        set s_data [ MakeAlphaString 26 50 $globArray $chalen ]
-        if { [ info exists orig($s_i_id) ] } {
-            if { $orig($s_i_id) eq 1 } {
-                set first [ RandomNumber 0 [ expr {[ string length $s_data]} - 8 ] ]
-                set last [ expr {$first + 8} ]
-                set s_data [ string replace $s_data $first $last "original" ]
-            }
+        append val_list "('$s_i_id','$w_id','$s_quantity'"
+        for {set d 1} {$d <= 10} {incr d} {
+            append val_list ",'[MakeAlphaString 24 24 {} {}]'"
         }
-        append val_list ('$s_i_id', '$s_w_id', '$s_quantity', '$s_dist_01', '$s_dist_02', '$s_dist_03', '$s_dist_04', '$s_dist_05', '$s_dist_06', '$s_dist_07', '$s_dist_08', '$s_dist_09', '$s_dist_10', '$s_data', '0', '0', '0')
+        set s_data [item_data [dict exists $original $s_i_id]]
+        append val_list ",'$s_data','0','0','0')"
         if { $bld_cnt<= 999 } {
             append val_list ,
         }
@@ -902,15 +868,13 @@ proc Stock { ob_handler w_id MAXITEMS } {
 }
 
 proc District { ob_handler w_id DIST_PER_WARE } {
-    set globArray [ list 0 1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z a b c d e f g h i j k l m n o p q r s t u v w x y z ]
-    set chalen [ llength $globArray ]
     puts "Loading District"
     set d_w_id $w_id
     set d_ytd 30000.0
     set d_next_o_id 3001
     for {set d_id 1} {$d_id <= $DIST_PER_WARE } {incr d_id } {
-        set d_name [ MakeAlphaString 6 10 $globArray $chalen ]
-        set d_add [ MakeAddress $globArray $chalen ]
+        set d_name [ MakeAlphaString 6 10 {} {} ]
+        set d_add [ MakeAddress {} {} ]
         set d_tax_ran [ RandomNumber 10 20 ]
         set d_tax [ string replace [ format "%.2f" [ expr {$d_tax_ran / 100.0} ] ] 0 0 "" ]
         obmysql::exec $ob_handler "insert into district (`d_id`, `d_w_id`, `d_name`, `d_street_1`, `d_street_2`, `d_city`, `d_state`, `d_zip`, `d_tax`, `d_ytd`, `d_next_o_id`) values ('$d_id', '$d_w_id', '$d_name', '[ lindex $d_add 0 ]', '[ lindex $d_add 1 ]', '[ lindex $d_add 2 ]', '[ lindex $d_add 3 ]', '[ lindex $d_add 4 ]', '$d_tax', '$d_ytd', '$d_next_o_id')"
@@ -921,13 +885,11 @@ proc District { ob_handler w_id DIST_PER_WARE } {
 }
 
 proc LoadWare { ob_handler ware_start count_ware MAXITEMS DIST_PER_WARE } {
-    set globArray [ list 0 1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z a b c d e f g h i j k l m n o p q r s t u v w x y z ]
-    set chalen [ llength $globArray ]
     puts "Loading Warehouse"
     set w_ytd 300000.00
     for {set w_id $ware_start } {$w_id <= $count_ware } {incr w_id } {
-        set w_name [ MakeAlphaString 6 10 $globArray $chalen ]
-        set add [ MakeAddress $globArray $chalen ]
+        set w_name [ MakeAlphaString 6 10 {} {} ]
+        set add [ MakeAddress {} {} ]
         set w_tax_ran [ RandomNumber 10 20 ]
         set w_tax [ string replace [ format "%.2f" [ expr {$w_tax_ran / 100.0} ] ] 0 0 "" ]
         obmysql::exec $ob_handler "insert into warehouse (`w_id`, `w_name`, `w_street_1`, `w_street_2`, `w_city`, `w_state`, `w_zip`, `w_tax`, `w_ytd`) values ('$w_id', '$w_name', '[ lindex $add 0 ]', '[ lindex $add 1 ]', '[ lindex $add 2 ]' , '[ lindex $add 3 ]', '[ lindex $add 4 ]', '$w_tax', '$w_ytd')"
@@ -958,93 +920,57 @@ proc LoadOrd { ob_handler ware_start count_ware MAXITEMS ORD_PER_DIST DIST_PER_W
 }
 
 proc do_tpcc { host port ssl_options count_ware user password db distributed partition_count history_pk num_vu } {
-    global obmysqlstatus
     set MAXITEMS 100000
     set CUST_PER_DIST 3000
     set DIST_PER_WARE 10
     set ORD_PER_DIST 3000
-    if { $num_vu > $count_ware } { set num_vu $count_ware }
-    if { $num_vu > 1 && [ chk_thread ] eq "TRUE" } {
-        set threaded "MULTI-THREADED"
-        set rema [ lassign [ findvuposition ] myposition totalvirtualusers ]
-        switch $myposition {
-            1 {
-                puts "Monitor Thread"
-                if { $threaded eq "MULTI-THREADED" } {
-                    tsv::lappend common thrdlst monitor
-                    for { set th 1 } { $th <= $totalvirtualusers } { incr th } {
-                        tsv::lappend common thrdlst idle
-                    }
-                    tsv::set application load "WAIT"
-                }
-            }
-            default {
-                puts "Worker Thread"
-                if { [ expr $myposition - 1 ] > $count_ware } { puts "No Warehouses to Create"; return }
-            }
-        }
-    } else {
-        set threaded "SINGLE-THREADED"
-        set num_vu 1
+    set num_vu [expr {min($num_vu, $count_ware)}]
+    set role single
+    if {$num_vu > 1 && [chk_thread]} {
+        lassign [findvuposition] myposition totalvirtualusers
+        set role [oceanbasecommon::loader_role $myposition $totalvirtualusers]
     }
-    if { $threaded eq "SINGLE-THREADED" ||  $threaded eq "MULTI-THREADED" && $myposition eq 1 } {
-        try {
-        puts "CREATING [ string toupper $db ] SCHEMA"
-        set ob_handler [ oceanbasecommon::connect $host $port $ssl_options $user $password ]
-        oceanbasecommon::create_database $ob_handler $db
-        CreateTables $ob_handler $db $distributed $partition_count $history_pk $host $port $ssl_options $user $password
-        if { $threaded eq "MULTI-THREADED" } {
-            tsv::set application load "READY"
-            LoadItems $ob_handler $MAXITEMS
-            if {[loader_monitor $totalvirtualusers] eq "ABORT"} { return }
-        } else {
-            LoadItems $ob_handler $MAXITEMS
-        }
-
-        } on error {message options} {
-            if { $threaded eq "MULTI-THREADED" } {
-                tsv::set application load "ERROR"
-            }
-            return -options $options $message
-        }
-}
-    if { $threaded eq "SINGLE-THREADED" ||  $threaded eq "MULTI-THREADED" && $myposition != 1 } {
-        try {
-        if { $threaded eq "MULTI-THREADED" } {
+    try {
+        if {$role eq "worker"} {
             puts "Waiting for Monitor Thread..."
-            if {[loader_wait_ready 48 5000] eq "ABORT"} { return }
-            set ob_handler [ oceanbasecommon::connect $host $port $ssl_options $user $password ]
-            obmysqluse $ob_handler $db
-            set remb [ lassign [ findchunk $num_vu $count_ware $myposition ] chunk mystart myend ]
+            if {[loader_wait_ready] eq "ABORT"} {return}
+            set ob_handler [oceanbasecommon::connect $host $port $ssl_options $user $password $db]
+            lassign [findchunk $num_vu $count_ware $myposition] chunk mystart myend
             puts "Loading $chunk Warehouses start:$mystart end:$myend"
             loader_set_state $myposition active
         } else {
+            puts "CREATING [string toupper $db] SCHEMA"
+            set ob_handler [oceanbasecommon::connect $host $port $ssl_options $user $password]
+            oceanbasecommon::create_database $ob_handler $db
+            CreateTables $ob_handler $db $distributed $partition_count $history_pk $host $port $ssl_options $user $password
+            if {$role eq "monitor"} {tsv::set application load "READY"}
+            LoadItems $ob_handler $MAXITEMS
             set mystart 1
             set myend $count_ware
         }
-        puts "Start:[ clock format [ clock seconds ] ]"
-        LoadWare $ob_handler $mystart $myend $MAXITEMS $DIST_PER_WARE
-        LoadCust $ob_handler $mystart $myend $CUST_PER_DIST $DIST_PER_WARE
-        LoadOrd $ob_handler $mystart $myend $MAXITEMS $ORD_PER_DIST $DIST_PER_WARE
-        puts "End:[ clock format [ clock seconds ] ]"
-        obmysql::commit $ob_handler
-        if { $threaded eq "MULTI-THREADED" } {
-            loader_set_state $myposition done
-        }
-
-        } on error {message options} {
-            if { $threaded eq "MULTI-THREADED" } {
-                loader_set_state $myposition error
+        if {$role eq "monitor"} {
+            if {[loader_monitor $totalvirtualusers] eq "ABORT"} {return}
+        } else {
+            puts "Start:[clock format [clock seconds]]"
+            LoadWare $ob_handler $mystart $myend $MAXITEMS $DIST_PER_WARE
+            LoadCust $ob_handler $mystart $myend $CUST_PER_DIST $DIST_PER_WARE
+            LoadOrd $ob_handler $mystart $myend $MAXITEMS $ORD_PER_DIST $DIST_PER_WARE
+            obmysql::commit $ob_handler
+            puts "End:[clock format [clock seconds]]"
+            if {$role eq "worker"} {
+                loader_set_state $myposition done
+                return
             }
-            return -options $options $message
         }
-}
-    if { $threaded eq "SINGLE-THREADED" || $threaded eq "MULTI-THREADED" && $myposition eq 1 } {
         CreateStoredProcs $ob_handler
         GatherStatistics $ob_handler
-        puts "[ string toupper $db ] SCHEMA COMPLETE"
-        obmysqlclose $ob_handler
-        return
+        puts "[string toupper $db] SCHEMA COMPLETE"
+    } on error {message options} {
+        if {$role eq "monitor"} {tsv::set application load "ERROR"}
+        if {$role eq "worker"} {loader_set_state $myposition error}
+        return -options $options $message
+    } finally {
+        if {[info exists ob_handler]} {obmysqlclose $ob_handler}
     }
 }
 }
@@ -1108,6 +1034,39 @@ if {$async_scale} {package require promise}
 proc gettimestamp {} {
     return [clock format [clock seconds] -format %Y%m%d%H%M%S]
 }
+
+# Use the same transaction inputs for stored procedures and client-side SQL.
+proc new_order_input {} {
+    return [list [RandomNumber 1 10] [RandomNumber 1 3000] [RandomNumber 5 15] [gettimestamp]]
+}
+
+proc payment_input {w_id max_w_id} {
+    set d_id [RandomNumber 1 10]
+    set remote [expr {[RandomNumber 1 100] > 85}]
+    set byname [expr {[RandomNumber 1 100] <= 60}]
+    set c_d_id $d_id
+    set c_w_id $w_id
+    if {$remote} {
+        set c_d_id [RandomNumber 1 10]
+        set c_w_id [RandomNumber 1 $max_w_id]
+        while {$c_w_id == $w_id && $max_w_id != 1} {
+            set c_w_id [RandomNumber 1 $max_w_id]
+        }
+    }
+    set name [randname [NURand 255 0 999 123]]
+    set c_id [RandomNumber 1 3000]
+    if {!$byname} {set name {}}
+    return [list $d_id $c_d_id $c_w_id $c_id $byname $name [RandomNumber 1 5000] [gettimestamp]]
+}
+
+proc order_status_input {} {
+    set d_id [RandomNumber 1 10]
+    set name [randname [NURand 255 0 999 123]]
+    set c_id [RandomNumber 1 3000]
+    set byname [expr {[RandomNumber 1 100] <= 60}]
+    if {!$byname} {set name {}}
+    return [list $d_id $c_id $byname $name]
+}
 }
     if {$ob_no_stored_procs} {
         # Client-side SQL for servers where procedure calls are disabled.
@@ -1115,28 +1074,14 @@ proc gettimestamp {} {
 #NEW ORDER
 proc neword { ob_handler no_w_id w_id_input prepare RAISEERROR } {
     global timed
-    #open new order cursor
-    #2.4.1.2 select district id randomly from home warehouse where d_w_id = d_id
-    set no_d_id [ RandomNumber 1 10 ]
-    #2.4.1.2 Customer id randomly selected where c_d_id = d_id and c_w_id = w_id
-    set no_c_id [ RandomNumber 1 3000 ]
-    #2.4.1.3 Items in the order randomly selected from 5 to 15
-    set ol_cnt [ RandomNumber 5 15 ]
-    #2.4.1.6 order entry date O_ENTRY_D generated by SUT
-    set date [ gettimestamp ]
-    set no_max_w_id $w_id_input
-
+    lassign [new_order_input] no_d_id no_c_id ol_cnt date
     set no_o_all_local 1
     set cust_ware [ obmysql::sel $ob_handler "SELECT c_discount, c_last, c_credit, w_tax FROM customer, warehouse WHERE warehouse.w_id = $no_w_id AND customer.c_w_id = $no_w_id AND customer.c_d_id = $no_d_id AND customer.c_id = $no_c_id" -flatlist ]
-    lassign $cust_ware discount last credit wtax
+    lassign $cust_ware no_c_discount last credit no_w_tax
     obmysqlexec $ob_handler "start transaction"
     set o_id_tax_list [ obmysql::sel $ob_handler "SELECT d_next_o_id, d_tax FROM district WHERE d_id = $no_d_id AND d_w_id = $no_w_id FOR UPDATE" -flatlist ]
-    lassign $o_id_tax_list next_o_id dtax
+    lassign $o_id_tax_list o_id no_d_tax
     obmysqlexec $ob_handler "UPDATE district SET d_next_o_id = d_next_o_id + 1 WHERE d_id = $no_d_id AND d_w_id = $no_w_id"
-    set o_id [ lindex  $o_id_tax_list 0 ]
-    set no_c_discount [ lindex $cust_ware 0 ]
-    set no_w_tax [ lindex $cust_ware 3 ]
-    set no_d_tax [ lindex $o_id_tax_list 1 ]
     set rbk [ RandomNumber 1 99 ]
     set dist_column [format "s_dist_%02d" $no_d_id]
     set loop_counter 1
@@ -1148,10 +1093,10 @@ proc neword { ob_handler no_w_id w_id_input prepare RAISEERROR } {
       }
       set x [ RandomNumber 1 100 ]
       set no_ol_supply_w_id $no_w_id
-      if { $x == 1 && $no_max_w_id > 1 } {
+      if { $x == 1 && $w_id_input > 1 } {
         set no_o_all_local 0
         while { $no_ol_supply_w_id == $no_w_id } {
-          set no_ol_supply_w_id [ RandomNumber 1 $no_max_w_id ]
+          set no_ol_supply_w_id [ RandomNumber 1 $w_id_input ]
         }
       }
       set no_ol_quantity [ RandomNumber 1 10 ]
@@ -1178,55 +1123,20 @@ proc neword { ob_handler no_w_id w_id_input prepare RAISEERROR } {
     obmysqlexec $ob_handler "INSERT INTO orders (o_id, o_d_id, o_w_id, o_c_id, o_entry_d, o_ol_cnt, o_all_local) VALUES ($o_id, $no_d_id, $no_w_id, $no_c_id, $date, $ol_cnt, $no_o_all_local)"
     obmysqlexec $ob_handler "INSERT INTO new_order (no_o_id, no_d_id, no_w_id) VALUES ($o_id, $no_d_id, $no_w_id)"
     obmysql::commit $ob_handler
-    if {!$timed} {puts "$discount,$last,$credit,$dtax,$wtax,$next_o_id"}
+    if {!$timed} {puts "$no_c_discount,$last,$credit,$no_d_tax,$no_w_tax,$o_id"}
 }
 
 #PAYMENT
 proc payment { ob_handler p_w_id w_id_input prepare RAISEERROR } {
     global timed
-    #2.5.1.1 The home warehouse id remains the same for each terminal
-    #2.5.1.1 select district id randomly from home warehouse where d_w_id = d_id
-    set p_d_id [ RandomNumber 1 10 ]
-    #2.5.1.2 customer selected 60% of time by name and 40% of time by number
-    set x [ RandomNumber 1 100 ]
-    set y [ RandomNumber 1 100 ]
-    if { $x <= 85 } {
-      set p_c_d_id $p_d_id
-      set p_c_w_id $p_w_id
-    } else {
-      #use a remote warehouse
-      set p_c_d_id [ RandomNumber 1 10 ]
-      set p_c_w_id [ RandomNumber 1 $w_id_input ]
-      while { ($p_c_w_id == $p_w_id) && ($w_id_input != 1) } {
-        set p_c_w_id [ RandomNumber 1  $w_id_input ]
-      }
-    }
-    set nrnd [ NURand 255 0 999 123 ]
-    set name [ randname $nrnd ]
-    set p_c_id [ RandomNumber 1 3000 ]
-    if { $y <= 60 } {
-      #use customer name
-      #C_LAST is generated
-      set byname 1
-    } else {
-      #use customer number
-      set byname 0
-      set name {}
-    }
-    #2.5.1.3 random amount from 1 to 5000
-    set p_h_amount [ RandomNumber 1 5000 ]
-    #2.5.1.4 date selected from SUT
-    set h_date [ gettimestamp ]
-    #2.5.2.1 Payment Transaction
+    lassign [payment_input $p_w_id $w_id_input] p_d_id p_c_d_id p_c_w_id p_c_id byname name p_h_amount h_date
     obmysqlexec $ob_handler "start transaction"
     obmysqlexec $ob_handler "UPDATE warehouse SET w_ytd = w_ytd + $p_h_amount WHERE w_id = $p_w_id"
     set w_address_list [ obmysql::sel $ob_handler "SELECT w_street_1, w_street_2, w_city, w_state, w_zip, w_name FROM warehouse WHERE w_id = $p_w_id" -flatlist ]
     lassign $w_address_list p_w_street_1 p_w_street_2 p_w_city p_w_state p_w_zip p_w_name
-    set p_w_name [ lindex $w_address_list 5 ]
     obmysqlexec $ob_handler "UPDATE district SET d_ytd = d_ytd + $p_h_amount WHERE d_w_id = $p_w_id AND d_id = $p_d_id"
     set d_address_list [ obmysql::sel $ob_handler "SELECT d_street_1, d_street_2, d_city, d_state, d_zip, d_name FROM district WHERE d_w_id = $p_w_id AND d_id = $p_d_id" -flatlist ]
     lassign $d_address_list p_d_street_1 p_d_street_2 p_d_city p_d_state p_d_zip p_d_name
-    set p_d_name [ lindex $d_address_list 5 ]
     if { $byname } {
       set namecnt [ obmysql::sel $ob_handler "SELECT count(c_id) FROM customer WHERE c_last = '$name' AND c_d_id = $p_c_d_id AND c_w_id = $p_c_w_id" -flatlist ]
       set cust_list [ obmysql::sel $ob_handler "SELECT c_first, c_middle, c_id, c_street_1, c_street_2, c_city, c_state, c_zip, c_phone, c_credit, c_credit_lim, c_discount, c_balance, c_since FROM customer WHERE c_w_id = $p_c_w_id AND c_d_id = $p_c_d_id AND c_last = '$name' ORDER BY c_first" -list ]
@@ -1239,9 +1149,9 @@ proc payment { ob_handler p_w_id w_id_input prepare RAISEERROR } {
     }
     if { $p_c_balance eq "" } { set p_c_balance 0 }
     set p_c_balance [ expr {$p_c_balance + $p_h_amount} ]
+    set h_data [concat $p_w_name $p_d_name]
     if { $p_c_credit eq "BC" } {
       set c_data [ join [ obmysql::sel $ob_handler "SELECT c_data FROM customer WHERE c_w_id = $p_c_w_id AND c_d_id = $p_c_d_id AND c_id = $p_c_id" -flatlist ]]
-      set h_data [ concat $p_w_name $p_d_name ]
       set p_c_new_data [ concat p_c_id $p_c_id p_c_d_id $p_c_d_id p_c_w_id $p_c_w_id p_d_id $p_d_id p_w_id $p_w_id p_h_amount [ format %4.2f $p_h_amount ] h_date $h_date h_data $h_data ]
       set p_c_new_data [ string range [ concat $p_c_new_data $c_data ] 1 [ expr 500 - [ string length $p_c_new_data ] ] ]
       obmysqlexec $ob_handler "UPDATE customer SET c_balance = $p_c_balance, c_data = '$p_c_new_data' WHERE c_w_id = $p_c_w_id AND c_d_id = $p_c_d_id AND c_id = $p_c_id"
@@ -1249,7 +1159,6 @@ proc payment { ob_handler p_w_id w_id_input prepare RAISEERROR } {
       obmysqlexec $ob_handler "UPDATE customer SET c_balance = $p_c_balance WHERE c_w_id = $p_c_w_id AND c_d_id = $p_c_d_id AND c_id = $p_c_id"
       set c_data ""
     }
-    set h_data [ concat $p_w_name $p_d_name ]
     obmysqlexec $ob_handler "INSERT INTO history (h_c_d_id, h_c_w_id, h_c_id, h_d_id, h_w_id, h_date, h_amount, h_data) VALUES ($p_c_d_id, $p_c_w_id, $p_c_id, $p_d_id, $p_w_id, $h_date, $p_h_amount, '$h_data')"
     obmysql::commit $ob_handler
     if {!$timed} {puts "$p_c_id,$p_c_last,$p_w_street_1,$p_w_street_2,$p_w_city,$p_w_state,$p_w_zip,$p_d_street_1,$p_d_street_2,$p_d_city,$p_d_state,$p_d_zip,$p_c_first,$p_c_middle,$p_c_street_1,$p_c_street_2,$p_c_city,$p_c_state,$p_c_zip,$p_c_phone,$p_c_since,$p_c_credit,$p_c_credit_lim,$p_c_discount,$p_c_balance,$c_data"}
@@ -1258,26 +1167,12 @@ proc payment { ob_handler p_w_id w_id_input prepare RAISEERROR } {
 #ORDER_STATUS
 proc ostat { ob_handler w_id prepare RAISEERROR } {
     global timed
-    #2.5.1.1 select district id randomly from home warehouse where d_w_id = d_id
-    set d_id [ RandomNumber 1 10 ]
-    set nrnd [ NURand 255 0 999 123 ]
-    set name [ randname $nrnd ]
-    set c_id [ RandomNumber 1 3000 ]
-    set y [ RandomNumber 1 100 ]
-    if { $y <= 60 } {
-      set byname 1
-    } else {
-      set byname 0
-      set name {}
-    }
+    lassign [order_status_input] d_id c_id byname name
     obmysqlexec $ob_handler "start transaction"
-    if { $byname eq 1 } {
-      set  namecnt [ list [ obmysql::sel $ob_handler "SELECT count(c_id) FROM customer WHERE c_last = '$name' AND c_d_id = $d_id AND c_w_id = $w_id" -list ]]
-      if { [ expr {$namecnt % 2} ] eq 1 } {
-        incr namecnt
-      }
+    if { $byname } {
+      set namecnt [ obmysql::sel $ob_handler "SELECT count(c_id) FROM customer WHERE c_last = '$name' AND c_d_id = $d_id AND c_w_id = $w_id" -flatlist ]
       set cust_list [ obmysql::sel $ob_handler "SELECT c_balance, c_first, c_middle, c_id FROM customer WHERE c_last = '$name' AND c_d_id = $d_id AND c_w_id = $w_id ORDER BY c_first" -list ]
-      set cust_id_to_query [ lindex $cust_list [ expr ($namecnt/2)-1 ] ]
+      set cust_id_to_query [ lindex $cust_list [ expr {($namecnt - 1) / 2} ] ]
       lassign $cust_id_to_query os_c_balance os_c_first os_c_middle c_id
       set os_c_last $name
     } else {
@@ -1285,24 +1180,10 @@ proc ostat { ob_handler w_id prepare RAISEERROR } {
       lassign $cust_id_to_query os_c_balance os_c_first os_c_middle os_c_last
     }
     set cust_orders [ obmysql::sel $ob_handler "SELECT o_id, o_carrier_id, o_entry_d FROM (SELECT o_id, o_carrier_id, o_entry_d FROM orders where o_d_id = $d_id AND o_w_id = $w_id and o_c_id = $c_id ORDER BY o_id DESC) AS sb LIMIT 1" -flatlist ]
-    if { [ llength $cust_orders ] eq 0 } {
-      set no_order_status "No orders for customer"
-      set o_id 0
-      set o_entry_d ""
-      set o_carrier_id ""
-    } else {
-      lassign $cust_orders o_id o_carrier_id o_entry_d
-    }
-    set c_line [ obmysql::sel $ob_handler "SELECT ol_i_id, ol_supply_w_id, ol_quantity, ol_amount, ol_delivery_d FROM order_line WHERE ol_o_id = $o_id AND ol_d_id = $d_id AND ol_w_id = $w_id" -flatlist ]
-    foreach arr {os_ol_i_id_array os_ol_supply_w_id_array os_ol_quantity_array os_ol_amount_array os_ol_delivery_d_array os_ol_i_id_array } { set $arr "CSV," }
-    foreach {ol_i_id ol_supply_w_id ol_quantity ol_amount ol_delivery_d} $c_line {
-      lappend os_ol_i_id_array "$ol_i_id,"
-      lappend os_ol_supply_w_id_array "$ol_supply_w_id,"
-      lappend os_ol_quantity_array "$ol_quantity,"
-      lappend os_ol_amount_array "$ol_amount,"
-      lappend os_ol_delivery_d_array "$ol_delivery_d,"
-      }
-      obmysql::commit $ob_handler
+    lassign $cust_orders o_id o_carrier_id o_entry_d
+    if {![llength $cust_orders]} {set o_id 0}
+    obmysql::sel $ob_handler "SELECT ol_i_id, ol_supply_w_id, ol_quantity, ol_amount, ol_delivery_d FROM order_line WHERE ol_o_id = $o_id AND ol_d_id = $d_id AND ol_w_id = $w_id" -flatlist
+    obmysql::commit $ob_handler
     if {!$timed} {puts "$c_id,$os_c_last,$os_c_first,$os_c_middle,$os_c_balance,$o_id,$o_entry_d,$o_carrier_id"}
 }
 
@@ -1311,21 +1192,18 @@ proc delivery { ob_handler w_id prepare RAISEERROR } {
     global timed
     set carrier_id [ RandomNumber 1 10 ]
     set date [ gettimestamp ]
-    set loop_counter 1
     obmysqlexec $ob_handler "start transaction"
-    while { $loop_counter <= 10 } {
-	set d_d_id $loop_counter
-	set no_o_id [ obmysql::sel $ob_handler "SELECT no_o_id FROM new_order WHERE no_w_id = $w_id AND no_d_id = $d_d_id LIMIT 1" -flatlist ]
-	if { $no_o_id eq "" } { break }
-	obmysqlexec $ob_handler "DELETE FROM new_order WHERE no_w_id = $w_id AND no_d_id = $d_d_id AND no_o_id = $no_o_id"
-	set o_c_id [ list [ obmysql::sel $ob_handler "SELECT o_c_id FROM orders WHERE o_id = $no_o_id AND o_d_id = $d_d_id AND o_w_id = $w_id" -list ]]
-	obmysqlexec $ob_handler "UPDATE orders SET o_carrier_id = $carrier_id WHERE o_id = $no_o_id AND o_d_id = $d_d_id AND o_w_id = $w_id"
-	obmysqlexec $ob_handler "UPDATE order_line SET ol_delivery_d = str_to_date($date,'%Y%m%d%H%i%s') WHERE ol_o_id = $no_o_id AND ol_d_id = $d_d_id AND ol_w_id = $w_id"
+    for {set d_d_id 1} {$d_d_id <= 10} {incr d_d_id} {
+        set no_o_id [ obmysql::sel $ob_handler "SELECT no_o_id FROM new_order WHERE no_w_id = $w_id AND no_d_id = $d_d_id LIMIT 1" -flatlist ]
+        if { $no_o_id eq "" } { break }
+        obmysqlexec $ob_handler "DELETE FROM new_order WHERE no_w_id = $w_id AND no_d_id = $d_d_id AND no_o_id = $no_o_id"
+        set o_c_id [ list [ obmysql::sel $ob_handler "SELECT o_c_id FROM orders WHERE o_id = $no_o_id AND o_d_id = $d_d_id AND o_w_id = $w_id" -list ]]
+        obmysqlexec $ob_handler "UPDATE orders SET o_carrier_id = $carrier_id WHERE o_id = $no_o_id AND o_d_id = $d_d_id AND o_w_id = $w_id"
+        obmysqlexec $ob_handler "UPDATE order_line SET ol_delivery_d = str_to_date($date,'%Y%m%d%H%i%s') WHERE ol_o_id = $no_o_id AND ol_d_id = $d_d_id AND ol_w_id = $w_id"
         set d_ol_total [ list [ obmysql::sel $ob_handler "SELECT SUM(ol_amount) FROM order_line WHERE ol_o_id = $no_o_id AND ol_d_id = $d_d_id AND ol_w_id = $w_id" -list ]]
-	obmysqlexec $ob_handler "UPDATE customer SET c_balance = c_balance + $d_ol_total WHERE c_id = $o_c_id AND c_d_id = $d_d_id AND c_w_id = $w_id"
-	incr loop_counter
+        obmysqlexec $ob_handler "UPDATE customer SET c_balance = c_balance + $d_ol_total WHERE c_id = $o_c_id AND c_d_id = $d_d_id AND c_w_id = $w_id"
     }
-	obmysql::commit $ob_handler
+    obmysql::commit $ob_handler
     if {!$timed} {puts "$w_id $carrier_id $date"}
 }
 
@@ -1335,26 +1213,24 @@ proc slev { ob_handler w_id stock_level_d_id prepare RAISEERROR } {
     set threshold [ RandomNumber 10 20 ]
     obmysqlexec $ob_handler "start transaction"
     set d_next_o_id [ list [ obmysql::sel $ob_handler "SELECT d_next_o_id FROM district WHERE d_w_id=$w_id AND d_id=$stock_level_d_id" -list ]]
-     set stock_count [ list [ obmysql::sel $ob_handler "SELECT COUNT(DISTINCT (s_i_id)) FROM order_line, stock WHERE ol_w_id = $w_id AND ol_d_id = $stock_level_d_id AND (ol_o_id < $d_next_o_id) AND ol_o_id >= ($d_next_o_id - 20) AND s_w_id = $w_id AND s_i_id = ol_i_id AND s_quantity < $threshold" -list ]]
-     obmysql::commit $ob_handler
+    set stock_count [ list [ obmysql::sel $ob_handler "SELECT COUNT(DISTINCT (s_i_id)) FROM order_line, stock WHERE ol_w_id = $w_id AND ol_d_id = $stock_level_d_id AND (ol_o_id < $d_next_o_id) AND ol_o_id >= ($d_next_o_id - 20) AND s_w_id = $w_id AND s_i_id = ol_i_id AND s_quantity < $threshold" -list ]]
+    obmysql::commit $ob_handler
     if {!$timed} {puts "$stock_count"}
 }
 
 }
     } else {
         .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
+proc report_error {transaction raiseerror} {
+    global obmysqlstatus
+    if {$raiseerror} {error "$transaction : $obmysqlstatus(message)"}
+    puts $obmysqlstatus(message)
+}
+
 #NEW ORDER
 proc neword { ob_handler no_w_id w_id_input prepare RAISEERROR } {
     global obmysqlstatus timed
-    #open new order cursor
-    #2.4.1.2 select district id randomly from home warehouse where d_w_id = d_id
-    set no_d_id [ RandomNumber 1 10 ]
-    #2.4.1.2 Customer id randomly selected where c_d_id = d_id and c_w_id = w_id
-    set no_c_id [ RandomNumber 1 3000 ]
-    #2.4.1.3 Items in the order randomly selected from 5 to 15
-    set ol_cnt [ RandomNumber 5 15 ]
-    #2.4.1.6 order entry date O_ENTRY_D generated by SUT
-    set date [ gettimestamp ]
+    lassign [new_order_input] no_d_id no_c_id ol_cnt date
     if {$prepare} {
         catch {obmysqlexec $ob_handler "set @no_w_id=$no_w_id,@w_id_input=$w_id_input,@no_d_id=$no_d_id,@no_c_id=$no_c_id,@ol_cnt=$ol_cnt,@next_o_id=0,@date=str_to_date($date,'%Y%m%d%H%i%s')"}
         catch {obmysqlexec $ob_handler "execute neword_st using @no_w_id,@w_id_input,@no_d_id,@no_c_id,@ol_cnt,@next_o_id,@date"}
@@ -1362,11 +1238,8 @@ proc neword { ob_handler no_w_id w_id_input prepare RAISEERROR } {
         obmysqlexec $ob_handler "set @next_o_id = 0"
         catch { obmysqlexec $ob_handler "CALL NEWORD($no_w_id,$w_id_input,$no_d_id,$no_c_id,$ol_cnt,@disc,@last,@credit,@dtax,@wtax,@next_o_id,str_to_date($date,'%Y%m%d%H%i%s'))" }
     }
-    if { $obmysqlstatus(code)  } {
-        if { $RAISEERROR } {
-            error "New Order : $obmysqlstatus(message)"
-        } else { puts $obmysqlstatus(message)
-        }
+    if { $obmysqlstatus(code) } {
+        report_error "New Order" $RAISEERROR
     } elseif {!$timed} {
         puts [ join [ obmysql::sel $ob_handler "select @disc,@last,@credit,@dtax,@wtax,@next_o_id" -list ] ]
     }
@@ -1374,40 +1247,7 @@ proc neword { ob_handler no_w_id w_id_input prepare RAISEERROR } {
 #PAYMENT
 proc payment { ob_handler p_w_id w_id_input prepare RAISEERROR } {
     global obmysqlstatus timed
-    #2.5.1.1 The home warehouse id remains the same for each terminal
-    #2.5.1.1 select district id randomly from home warehouse where d_w_id = d_id
-    set p_d_id [ RandomNumber 1 10 ]
-    #2.5.1.2 customer selected 60% of time by name and 40% of time by number
-    set x [ RandomNumber 1 100 ]
-    set y [ RandomNumber 1 100 ]
-    if { $x <= 85 } {
-        set p_c_d_id $p_d_id
-        set p_c_w_id $p_w_id
-    } else {
-        #use a remote warehouse
-        set p_c_d_id [ RandomNumber 1 10 ]
-        set p_c_w_id [ RandomNumber 1 $w_id_input ]
-        while { ($p_c_w_id == $p_w_id) && ($w_id_input != 1) } {
-            set p_c_w_id [ RandomNumber 1  $w_id_input ]
-        }
-    }
-    set nrnd [ NURand 255 0 999 123 ]
-    set name [ randname $nrnd ]
-    set p_c_id [ RandomNumber 1 3000 ]
-    if { $y <= 60 } {
-        #use customer name
-        #C_LAST is generated
-        set byname 1
-    } else {
-        #use customer number
-        set byname 0
-        set name {}
-    }
-    #2.5.1.3 random amount from 1 to 5000
-    set p_h_amount [ RandomNumber 1 5000 ]
-    #2.5.1.4 date selected from SUT
-    set h_date [ gettimestamp ]
-    #2.5.2.1 Payment Transaction
+    lassign [payment_input $p_w_id $w_id_input] p_d_id p_c_d_id p_c_w_id p_c_id byname name p_h_amount h_date
     if {$prepare} {
         catch {obmysqlexec $ob_handler "set @p_w_id=$p_w_id,@p_d_id=$p_d_id,@p_c_w_id=$p_c_w_id,@p_c_d_id=$p_c_d_id,@p_c_id=$p_c_id,@byname=$byname,@p_h_amount=$p_h_amount,@p_c_last='$name',@p_c_credit=0,@p_c_balance=0,@h_date=str_to_date($h_date,'%Y%m%d%H%i%s')"}
         catch { obmysqlexec $ob_handler "execute payment_st using @p_w_id,@p_d_id,@p_c_w_id,@p_c_d_id,@p_c_id,@byname,@p_h_amount,@p_c_last,@p_c_credit,@p_c_balance,@h_date"}
@@ -1416,10 +1256,7 @@ proc payment { ob_handler p_w_id w_id_input prepare RAISEERROR } {
         catch { obmysqlexec $ob_handler "CALL PAYMENT($p_w_id,$p_d_id,$p_c_w_id,$p_c_d_id,@p_c_id,$byname,$p_h_amount,@p_c_last,@p_w_street_1,@p_w_street_2,@p_w_city,@p_w_state,@p_w_zip,@p_d_street_1,@p_d_street_2,@p_d_city,@p_d_state,@p_d_zip,@p_c_first,@p_c_middle,@p_c_street_1,@p_c_street_2,@p_c_city,@p_c_state,@p_c_zip,@p_c_phone,@p_c_since,@p_c_credit,@p_c_credit_lim,@p_c_discount,@p_c_balance,@p_c_data,str_to_date($h_date,'%Y%m%d%H%i%s'))"}
     }
     if { $obmysqlstatus(code) } {
-        if { $RAISEERROR } {
-            error "Payment : $obmysqlstatus(message)"
-        } else { puts $obmysqlstatus(message)
-        }
+        report_error "Payment" $RAISEERROR
     } elseif {!$timed} {
         puts [ join [ obmysql::sel $ob_handler "select @p_c_id,@p_c_last,@p_w_street_1,@p_w_street_2,@p_w_city,@p_w_state,@p_w_zip,@p_d_street_1,@p_d_street_2,@p_d_city,@p_d_state,@p_d_zip,@p_c_first,@p_c_middle,@p_c_street_1,@p_c_street_2,@p_c_city,@p_c_state,@p_c_zip,@p_c_phone,@p_c_since,@p_c_credit,@p_c_credit_lim,@p_c_discount,@p_c_balance,@p_c_data" -list ] ]
     }
@@ -1427,18 +1264,7 @@ proc payment { ob_handler p_w_id w_id_input prepare RAISEERROR } {
 #ORDER_STATUS
 proc ostat { ob_handler w_id prepare RAISEERROR } {
     global obmysqlstatus timed
-    #2.5.1.1 select district id randomly from home warehouse where d_w_id = d_id
-    set d_id [ RandomNumber 1 10 ]
-    set nrnd [ NURand 255 0 999 123 ]
-    set name [ randname $nrnd ]
-    set c_id [ RandomNumber 1 3000 ]
-    set y [ RandomNumber 1 100 ]
-    if { $y <= 60 } {
-        set byname 1
-    } else {
-        set byname 0
-        set name {}
-    }
+    lassign [order_status_input] d_id c_id byname name
     if {$prepare} {
         catch {obmysqlexec $ob_handler "set @os_w_id=$w_id,@dos_d_id=$d_id,@os_c_id=$c_id,@byname=$byname,@os_c_last='$name'"}
         catch {obmysqlexec $ob_handler "execute ostat_st using @os_w_id,@dos_d_id,@os_c_id,@byname,@os_c_last"}
@@ -1447,10 +1273,7 @@ proc ostat { ob_handler w_id prepare RAISEERROR } {
         catch { obmysqlexec $ob_handler "CALL OSTAT($w_id,$d_id,@os_c_id,$byname,@os_c_last,@os_c_first,@os_c_middle,@os_c_balance,@os_o_id,@os_entdate,@os_o_carrier_id)"}
     }
     if { $obmysqlstatus(code) } {
-        if { $RAISEERROR } {
-            error "Order Status : $obmysqlstatus(message)"
-        } else { puts $obmysqlstatus(message)
-        }
+        report_error "Order Status" $RAISEERROR
     } elseif {!$timed} {
         puts [ join [ obmysql::sel $ob_handler "select @os_c_id,@os_c_last,@os_c_first,@os_c_middle,@os_c_balance,@os_o_id,@os_entdate,@os_o_carrier_id" -list ] ]
     }
@@ -1467,10 +1290,7 @@ proc delivery { ob_handler w_id prepare RAISEERROR } {
         catch { obmysqlexec $ob_handler "CALL DELIVERY($w_id,$carrier_id,str_to_date($date,'%Y%m%d%H%i%s'))"}
     }
     if { $obmysqlstatus(code) } {
-        if { $RAISEERROR } {
-            error "Delivery : $obmysqlstatus(message)"
-        } else { puts $obmysqlstatus(message)
-        }
+        report_error "Delivery" $RAISEERROR
     } elseif {!$timed} {
         puts "$w_id $carrier_id $date"
     }
@@ -1486,10 +1306,7 @@ proc slev { ob_handler w_id stock_level_d_id prepare RAISEERROR } {
         catch {obmysqlexec $ob_handler "CALL SLEV($w_id,$stock_level_d_id,$threshold,@stock_count)"}
     }
     if { $obmysqlstatus(code) } {
-        if { $RAISEERROR } {
-            error "Stock Level : $obmysqlstatus(message)"
-        } else { puts $obmysqlstatus(message)
-        }
+        report_error "Stock Level" $RAISEERROR
     } elseif {!$timed} {
         puts [ join [ obmysql::sel $ob_handler "select @stock_count" -list ] ]
     }
@@ -1729,83 +1546,27 @@ switch $myposition {
 }
 
 proc delete_obtpcc {} {
-    global maxvuser suppo ntimes threadscreated _ED configoceanbase
+    global configoceanbase
     setlocaltpccvars [oceanbaseconfig::workload $configoceanbase tpcc]
     set message "Delete the OceanBase TPROC-C schema in database $ob_dbase\non $ob_host:$ob_port as $ob_user?"
     if {[tk_messageBox -title "Delete Schema" -icon question -type yesno -message $message] ne "yes"} {return}
-    set maxvuser 1
-    set suppo 1
-    set ntimes 1
-    ed_edit_clear
-    set _ED(packagekeyname) "OceanBase TPROC-C deletion"
-    if {[catch {load_virtual} message]} {
-        puts "Failed to create threads for schema deletion: $message"
-        return
-    }
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end "#!/usr/local/bin/tclsh9.0
-#LOAD LIBRARIES AND MODULES
-package require oceanbasecommon
-oceanbasecommon::load_client
-oceanbasecommon::configure $ob_query_timeout
-"
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
-if [catch {package require tpcccommon} ] { error "Failed to load tpcc common functions" } else { namespace import tpcccommon::* }
-
-proc drop_schema {host port ssl_options user password dbase} {
-    set handle [oceanbasecommon::connect $host $port $ssl_options $user $password]
-    try {
-        obmysqlexec $handle "DROP DATABASE `$dbase`"
-        puts "$dbase TPROC-C Schema has been deleted successfully."
-    } finally {
-        obmysqlclose $handle
-    }
-}
-}
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end [list drop_schema $ob_host $ob_port $ob_ssl_options $ob_user $ob_pass $ob_dbase]
+    if {![obopt::start_schema TPROC-C deletion $ob_query_timeout]} {return}
+    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end [list oceanbasecommon::drop_schema TPROC-C $ob_host $ob_port $ob_ssl_options $ob_user $ob_pass $ob_dbase]
 }
 
 proc check_obtpcc {} {
-    global maxvuser suppo ntimes threadscreated _ED configoceanbase
+    global configoceanbase
     setlocaltpccvars [oceanbaseconfig::workload $configoceanbase tpcc]
     set message "Check the OceanBase TPROC-C schema in database $ob_dbase\non $ob_host:$ob_port as $ob_user?"
     if {[tk_messageBox -title "Check Schema" -icon question -type yesno -message $message] ne "yes"} {return}
-    set maxvuser 1
-    set suppo 1
-    set ntimes 1
-    ed_edit_clear
-    set _ED(packagekeyname) "OceanBase TPROC-C check"
-    if {[catch {load_virtual} message]} {
-        puts "Failed to create threads for schema check: $message"
-        return
-    }
-    .ed_mainFrame.mainwin.textFrame.left.text fastinsert end "#!/usr/local/bin/tclsh9.0
-#LOAD LIBRARIES AND MODULES
-package require oceanbasecommon
-oceanbasecommon::load_client
-oceanbasecommon::configure $ob_query_timeout
-"
+    if {![obopt::start_schema TPROC-C check $ob_query_timeout]} {return}
     .ed_mainFrame.mainwin.textFrame.left.text fastinsert end {
-if [catch {package require tpcccommon} ] { error "Failed to load tpcc common functions" } else { namespace import tpcccommon::* }
-
 proc check_tpcc {host port ssl_options user password dbase count_ware} {
     puts "Checking $dbase TPROC-C schema"
     set tables [ dict create warehouse $count_ware customer [ expr {$count_ware * 30000} ] district [ expr {$count_ware * 10} ] history [ expr {$count_ware * 30000} ] item 100000 new_order [ expr {$count_ware * 9000 * 0.90} ] order_line [ expr {$count_ware * 300000 * 0.99} ] orders [ expr {$count_ware * 30000} ] stock [ expr {$count_ware * 100000} ] ]
     set ob_handler [oceanbasecommon::connect $host $port $ssl_options $user $password $dbase]
     try {
-        puts "Check tables and indices"
-        set existing [obmysql::sel $ob_handler "SHOW TABLES" -flatlist]
-        dict for {table expected} $tables {
-            if {[lsearch -exact -nocase $existing $table] < 0} {
-                error "TPROC-C Schema check failed, missing table $table in $dbase"
-            }
-            if {$table ne "history" && ![llength [obmysql::sel $ob_handler "SHOW INDEX FROM $table" -list]]} {
-                error "TPROC-C Schema check failed, no index on $table in $dbase"
-            }
-            set count [obmysql::sel $ob_handler "SELECT COUNT(*) FROM $table" -flatlist]
-            if {$count < $expected} {
-                error "TPROC-C Schema check failed, $table in $dbase has $count rows, expected at least $expected"
-            }
-        }
+        oceanbasecommon::check_tables $ob_handler TPROC-C $dbase $tables
         set w_id_input [obmysql::sel $ob_handler "select max(w_id) from warehouse where w_id between 1 and 2147483647" -flatlist]
         if {$count_ware != $w_id_input} {
             error "TPROC-C Schema check failed, $dbase has $w_id_input warehouses, expected $count_ware"

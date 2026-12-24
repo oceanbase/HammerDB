@@ -10,6 +10,27 @@ namespace eval obopt {
     variable options_context
     variable option_widgets
 
+    # Schema scripts share the same editor, virtual user setup and client.
+    proc start_schema {workload action timeout {users 1}} {
+        global maxvuser suppo ntimes _ED
+        set maxvuser $users
+        set suppo 1
+        set ntimes 1
+        ed_edit_clear
+        set _ED(packagekeyname) "OceanBase $workload $action"
+        if {[catch {load_virtual} message]} {
+            puts "Failed to create threads for schema $action: $message"
+            return false
+        }
+        .ed_mainFrame.mainwin.textFrame.left.text fastinsert end "#!/usr/local/bin/tclsh9.0
+#LOAD LIBRARIES AND MODULES
+package require oceanbasecommon
+oceanbasecommon::load_client
+oceanbasecommon::configure $timeout
+"
+        return true
+    }
+
     proc option_fields {group option} {
         if {$option eq "counter"} {
             return {{tc_refresh_rate {Refresh Rate (secs)} entry} {tc_log_to_temp {Log Output to Temp} boolean}

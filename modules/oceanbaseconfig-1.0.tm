@@ -79,7 +79,9 @@ namespace eval oceanbaseconfig {
         }
     }
 
-    proc initialize {configuration} {
+    proc initialize {database configuration} {
+        if {$database eq "mysql"} {return [remove_legacy_mysql_options $configuration]}
+        if {$database ne "oceanbase"} {return $configuration}
         set normalized [normalize $configuration]
         if {$normalized ne $configuration} {
             # Persist additions and removals together so XML, GUI and CLI see
